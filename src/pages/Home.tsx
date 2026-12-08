@@ -3,20 +3,31 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
 import { zhCN, enUS } from 'date-fns/locale';
 import { Heart, HeartOff, ChefHat, RefreshCw, AlertCircle, Repeat2, CheckCircle2 } from 'lucide-react';
-import { db } from '../db';
+import { db, type MealHistory } from '../db';
 import { generateTutorial, generateSingleMeal } from '../services/ai';
 import TutorialModal from '../components/TutorialModal';
 import { clsx } from 'clsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ensureRecipeTitle, extractRecipeSectionItems } from '../recipeDisplay';
 import { createShoppingList, type ShoppingCategory } from '../shoppingList';
-import { normalizeUserProfile } from '../profile';
+import { normalizeUserProfile, USER_PROFILE_CHANGE_EVENT, USER_PROFILE_STORAGE_KEY } from '../profile';
 import { TODAY_NAV_TOGGLE_EVENT } from '../navigation';
 import { clearMealPlanTaskNotice, getMealPlanTaskSnapshot, startDailyMealPlanTask, subscribeMealPlanTask } from '../mealPlanTask';
+import { notifyMealDataChanged } from '../services/sync';
+import { getLocalDateString } from '../utils/date';
+
+function readProfile() {
+  try {
+    return normalizeUserProfile(JSON.parse(localStorage.getItem(USER_PROFILE_STORAGE_KEY) || 'null'));
+  } catch {
+    return normalizeUserProfile(null);
+  }
+}
 
 export default function Home() {
   const { language, t } = useLanguage();
-  const today = format(new Date(), 'yyyy-MM-dd');
+  const [today, setToday] = useState(() => getLocalDateString());
+  const [profile, setProfile] = useState(() => readProfile());
   const [mealPlanTask, setMealPlanTask] = useState(() => getMealPlanTaskSnapshot());
   const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,19 +64,20 @@ export default function Home() {
     startDailyMealPlanTask(today, language, Date.now());
   };
 
-  const handleRegenerateSingle = async (id: number, mealType: string) => {
+  const handleRegenerateSingle = async (id: number, mealType: MealHistory['mealType']) => {
     setRegeneratingId(id);
     try {
-      const newMeal = await generateSingleMeal(today, mealType, language);
+      const excludedDishes = (todaysMeals || []).map(meal => meal.dishName);
+      const newMeal = await generateSingleMeal(today, mealType, language, excludedDishes);
       if (newMeal) {
         await db.transaction('rw', db.mealHistory, async () => {
           const currentMeal = await db.mealHistory.get(id);
-          const nextMeal = {
+          const nextMeal: Omit<MealHistory, 'id'> = {
             date: currentMeal?.date || today,
             mealType: newMeal.mealType || currentMeal?.mealType || mealType,
             dishName: newMeal.dishName,
             ingredients: newMeal.ingredients,
-            status: 'pending' as const,
+            status: 'pending',
             archived: false,
             tutorial: newMeal.tutorial,
             imageData: newMeal.imageData,
@@ -80,9 +92,11 @@ export default function Home() {
 
           await db.mealHistory.update(id, nextMeal);
         });
+        notifyMealDataChanged();
       }
     } catch (e) {
       console.error(e);
+      setError(t('errorGenerate'));
     } finally {
       setRegeneratingId(null);
     }
@@ -90,6 +104,7 @@ export default function Home() {
 
   const updateMealStatus = async (id: number, status: 'eaten' | 'rejected', currentStatus: string) => {
     await db.mealHistory.update(id, { status: currentStatus === status ? 'pending' : status });
+    notifyMealDataChanged();
   };
 
   const openTutorial = async (dishName: string, ingredients: string[], existingTutorial?: string, id?: number, imageData?: string, imageDataList?: string[]) => {
@@ -111,6 +126,7 @@ export default function Home() {
       setTutorialContent(titledContent);
       if (id) {
         await db.mealHistory.update(id, { tutorial: titledContent });
+        notifyMealDataChanged();
       }
     } catch (err) {
       setTutorialContent(t('failedTutorial'));
@@ -130,13 +146,6 @@ export default function Home() {
   const dateLabel = language === 'zh'
     ? format(new Date(), 'yyyy/M/d EEE', { locale: zhCN })
     : format(new Date(), 'EEEE, MMMM d', { locale: enUS });
-  const profile = useMemo(() => {
-    try {
-      return normalizeUserProfile(JSON.parse(localStorage.getItem('babyProfile') || 'null'));
-    } catch (e) {
-      return normalizeUserProfile(null);
-    }
-  }, []);
   const shoppingList = useMemo(
     () => createShoppingList(todaysMeals || [], profile),
     [todaysMeals, profile]
@@ -173,6 +182,37 @@ export default function Home() {
       return next;
     });
   };
+
+  useEffect(() => {
+    const syncDateAndProfile = () => {
+      const nextToday = getLocalDateString();
+      setToday(prev => (prev === nextToday ? prev : nextToday));
+      setProfile(readProfile());
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncDateAndProfile();
+    };
+    window.addEventListener('focus', syncDateAndProfile);
+    window.addEventListener('storage', syncDateAndProfile);
+    window.addEventListener(USER_PROFILE_CHANGE_EVENT, syncDateAndProfile);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = window.setInterval(syncDateAndProfile, 60000);
+    return () => {
+      window.removeEventListener('focus', syncDateAndProfile);
+      window.removeEventListener('storage', syncDateAndProfile);
+      window.removeEventListener(USER_PROFILE_CHANGE_EVENT, syncDateAndProfile);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      setBoughtShoppingItems(new Set(JSON.parse(localStorage.getItem(shoppingBoughtStorageKey) || '[]')));
+    } catch {
+      setBoughtShoppingItems(new Set());
+    }
+  }, [shoppingBoughtStorageKey]);
 
   useEffect(() => {
     localStorage.setItem(shoppingBoughtStorageKey, JSON.stringify(Array.from(boughtShoppingItems)));

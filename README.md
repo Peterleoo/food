@@ -31,4 +31,5 @@ Netlify uses [`netlify.toml`](netlify.toml):
 
 Optional environment variables:
 
-- `VITE_GEMINI_API_KEY`: default Gemini key used by the frontend if the user has not configured an API key in settings.
+- `VITE_GEMINI_API_KEY`: optional default Gemini key for private/local builds (not recommended for public deployments because Vite `VITE_*` variables are bundled into frontend JS; users can configure keys directly inside Settings).
+- `VITE_SYNC_API_BASE`: Cloudflare Worker URL for anonymous cloud backups.

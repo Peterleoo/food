@@ -7,6 +7,7 @@ import { FileText, RefreshCw, Heart, HeartOff, AlertCircle } from 'lucide-react'
 import ReactMarkdown from 'react-markdown';
 import { clsx } from 'clsx';
 import { useLanguage } from '../contexts/LanguageContext';
+import { getLocalDateDaysAgo, getLocalDateString } from '../utils/date';
 
 export default function Reports() {
   const { language, t } = useLanguage();
@@ -16,8 +17,7 @@ export default function Reports() {
   const [error, setError] = useState<string | null>(null);
 
   const history = useLiveQuery(async () => {
-    const days = timeframe === 'weekly' ? 7 : 1;
-    const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const startDate = timeframe === 'weekly' ? getLocalDateDaysAgo(6) : getLocalDateString();
     return await db.mealHistory.where('date').aboveOrEqual(startDate).toArray();
   }, [timeframe]);
 

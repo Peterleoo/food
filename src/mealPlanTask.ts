@@ -1,5 +1,6 @@
 import { db } from './db';
 import { generateDailyPlan } from './services/ai';
+import { notifyMealDataChanged } from './services/sync';
 
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type TaskError = 'failedGenerate' | 'errorGenerate' | null;
@@ -93,6 +94,7 @@ export function startDailyMealPlanTask(date: string, language: 'zh' | 'en', refr
           }))
         );
       });
+      notifyMealDataChanged();
 
       setSnapshot({
         date,

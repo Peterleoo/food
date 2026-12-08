@@ -7,6 +7,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import TutorialModal from '../components/TutorialModal';
 import { generateCustomRecipeDraft } from '../services/ai';
 import { buildRecipeMarkdown } from '../recipeDisplay';
+import { notifyMealDataChanged } from '../services/sync';
+import { compressImageFile } from '../utils/image';
 
 type MealTypeValue = CustomRecipe['mealType'];
 
@@ -108,11 +110,7 @@ export default function Preferences() {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
 
-    Promise.all(files.map(file => new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      reader.readAsDataURL(file);
-    }))).then(images => {
+    Promise.all(files.map(file => compressImageFile(file))).then(images => {
       setForm(prev => ({ ...prev, imageDataList: [...prev.imageDataList, ...images.filter(Boolean)] }));
     });
     event.target.value = '';
@@ -136,11 +134,17 @@ export default function Preferences() {
     };
 
     if (editingId) {
-      await db.customRecipes.update(editingId, payload);
+      await db.customRecipes.put({ ...payload, id: editingId });
     } else {
       await db.customRecipes.add(payload);
     }
+    notifyMealDataChanged();
     setIsOpen(false);
+  };
+
+  const handleDeleteRecipe = async (id: number) => {
+    await db.customRecipes.delete(id);
+    notifyMealDataChanged();
   };
 
   const openRecipe = (recipe: CustomRecipe) => {
@@ -300,7 +304,7 @@ export default function Preferences() {
                       <Pencil size={18} />
                     </button>
                     <button
-                      onClick={() => recipe.id && db.customRecipes.delete(recipe.id)}
+                      onClick={() => recipe.id && handleDeleteRecipe(recipe.id)}
                       className="flex-1 sm:flex-none flex items-center justify-center p-2.5 bg-[#F2F2F7] text-gray-400 rounded-full hover:bg-[#FF3B30]/10 hover:text-[#FF3B30] active:scale-95 transition-all"
                       title={t('rejected')}
                     >

@@ -1,3 +1,6 @@
+export const USER_PROFILE_STORAGE_KEY = 'babyProfile';
+export const USER_PROFILE_CHANGE_EVENT = 'userProfileChange';
+
 export type TargetGroup = 'infant' | 'adult' | 'elderly';
 export type HealthConditionKey =
   | 'diabetes'

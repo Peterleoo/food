@@ -12,6 +12,7 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { getInitialNavPath } from './navigation';
+import { cleanupCloudSync, initializeCloudSync } from './services/sync';
 
 function InitialRoute() {
   return <Navigate to={getInitialNavPath()} replace />;
@@ -40,6 +41,11 @@ function KeepAlivePages() {
 }
 
 export default function App() {
+  useEffect(() => {
+    initializeCloudSync();
+    return cleanupCloudSync;
+  }, []);
+
   useEffect(() => {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone;
     if (!isStandalone) return;

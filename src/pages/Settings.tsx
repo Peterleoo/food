@@ -2,11 +2,12 @@ import { useState, useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLanguage } from '../contexts/LanguageContext';
 import { db } from '../db';
-import { User, Globe, Trash2, CheckCircle2, Sparkles, Heart, HeartOff, AlertTriangle, Plus, X, Menu, ArrowUp, ArrowDown, RotateCcw, ChevronRight, Download, Upload } from 'lucide-react';
+import { User, Globe, Trash2, CheckCircle2, Sparkles, Heart, HeartOff, AlertTriangle, Plus, X, Menu, ArrowUp, ArrowDown, RotateCcw, ChevronRight, Download, Upload, Cloud, Copy, RefreshCw } from 'lucide-react';
 import { clsx } from 'clsx';
 import { DEFAULT_NAV_ORDER, NAV_ORDER_CHANGE_EVENT, NAV_ORDER_STORAGE_KEY, loadNavOrder, type NavItemKey } from '../navigation';
-import { HEALTH_CONDITION_OPTIONS, getHealthConditionLabels, normalizeUserProfile, type HealthConditionKey } from '../profile';
+import { HEALTH_CONDITION_OPTIONS, USER_PROFILE_CHANGE_EVENT, USER_PROFILE_STORAGE_KEY, getHealthConditionLabels, normalizeUserProfile, type HealthConditionKey } from '../profile';
 import { CUISINE_PREFERENCE_OPTIONS, TASTE_PREFERENCES_STORAGE_KEY, getCuisinePreferenceLabels, normalizeTastePreferences, type CuisinePreferenceKey } from '../tastePreferences';
+import { CLOUD_SYNC_CHANGE_EVENT, backupNow, disableCloudSync, enableCloudSync, getCloudSyncState, notifyMealDataChanged, restoreFromCloudCode } from '../services/sync';
 
 const QWEN_MODEL_OPTIONS = [
   'deepseek-v4-flash',
@@ -50,7 +51,7 @@ export default function Settings() {
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('gemini-3-flash-preview');
   const [navOrder, setNavOrder] = useState<NavItemKey[]>(() => loadNavOrder());
-  const [activeModal, setActiveModal] = useState<null | 'profile' | 'app' | 'ai' | 'preferences' | 'navigation' | 'data'>(null);
+  const [activeModal, setActiveModal] = useState<null | 'profile' | 'app' | 'ai' | 'preferences' | 'navigation' | 'cloud' | 'data'>(null);
   const [newItem, setNewItem] = useState('');
   const [activePrefTab, setActivePrefTab] = useState<'like' | 'dislike' | 'allergy'>('like');
   const [cuisinePreferences, setCuisinePreferences] = useState<CuisinePreferenceKey[]>([]);
@@ -58,6 +59,9 @@ export default function Settings() {
   const [isSaved, setIsSaved] = useState(false);
   const [isCleared, setIsCleared] = useState(false);
   const [dataMessage, setDataMessage] = useState('');
+  const [cloudState, setCloudState] = useState(() => getCloudSyncState());
+  const [cloudMessage, setCloudMessage] = useState('');
+  const [restoreCode, setRestoreCode] = useState('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -91,8 +95,14 @@ export default function Settings() {
     } catch (e) {}
   }, []);
 
+  useEffect(() => {
+    const syncCloudState = () => setCloudState(getCloudSyncState());
+    window.addEventListener(CLOUD_SYNC_CHANGE_EVENT, syncCloudState);
+    return () => window.removeEventListener(CLOUD_SYNC_CHANGE_EVENT, syncCloudState);
+  }, []);
+
   const handleSave = () => {
-    localStorage.setItem('babyProfile', JSON.stringify({
+    localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify({
       age,
       gender,
       targetGroup,
@@ -111,7 +121,9 @@ export default function Settings() {
       cuisines: cuisinePreferences,
       note: tasteNote.trim()
     }));
+    window.dispatchEvent(new Event(USER_PROFILE_CHANGE_EVENT));
     window.dispatchEvent(new Event(NAV_ORDER_CHANGE_EVENT));
+    notifyMealDataChanged();
     setIsSaved(true);
     setActiveModal(null);
     setTimeout(() => setIsSaved(false), 2000);
@@ -124,12 +136,14 @@ export default function Settings() {
       type: activePrefTab,
       item: newItem.trim().toLowerCase()
     });
+    notifyMealDataChanged();
     setNewItem('');
   };
 
   const handleClearHistory = async () => {
     if (window.confirm(t('clearHistoryConfirm'))) {
       await db.mealHistory.clear();
+      notifyMealDataChanged();
       setIsCleared(true);
       setTimeout(() => setIsCleared(false), 2000);
     }
@@ -206,6 +220,44 @@ export default function Settings() {
     }
   };
 
+  const handleToggleCloudBackup = () => {
+    if (cloudState.enabled) {
+      disableCloudSync();
+      setCloudMessage('');
+      return;
+    }
+    enableCloudSync();
+    setCloudMessage('');
+  };
+
+  const handleBackupNow = async () => {
+    await backupNow();
+    const next = getCloudSyncState();
+    setCloudState(next);
+    setCloudMessage(next.status === 'error' ? t('cloudBackupFailed') : t('cloudBackupSaved'));
+  };
+
+  const handleRestoreCloudBackup = async () => {
+    if (!restoreCode.trim()) return;
+    if (!window.confirm(t('restoreBackupConfirm'))) return;
+    try {
+      await restoreFromCloudCode(restoreCode);
+      setRestoreCode('');
+      setCloudState(getCloudSyncState());
+      setCloudMessage(t('cloudBackupRestored'));
+    } catch (error) {
+      console.error(error);
+      setCloudState(getCloudSyncState());
+      setCloudMessage(t('cloudBackupFailed'));
+    }
+  };
+
+  const handleCopyRestoreCode = async () => {
+    if (!cloudState.restoreCode) return;
+    await navigator.clipboard?.writeText(cloudState.restoreCode);
+    setCloudMessage(t('copied'));
+  };
+
   const profileSummary = targetGroup === 'infant'
     ? `${t('infant')} · ${age >= 12 ? `${Math.floor(age / 12)}${t('years')}` : `${age}${t('months')}`} · ${t('servings')} ${peopleCount}`
     : `${t(targetGroup)} · ${t('servings')} ${peopleCount}`;
@@ -250,6 +302,7 @@ export default function Settings() {
     if (activeModal === 'preferences') return t('prefTitle');
     if (activeModal === 'app') return t('appSettings');
     if (activeModal === 'navigation') return t('bottomNavSettings');
+    if (activeModal === 'cloud') return t('cloudBackup');
     if (activeModal === 'data') return t('dataManagement');
     return t('aiSettings');
   };
@@ -268,6 +321,7 @@ export default function Settings() {
           { key: 'app', title: t('appSettings'), desc: language === 'zh' ? '中文' : 'English', icon: Globe, color: '#34C759' },
           { key: 'navigation', title: t('bottomNavSettings'), desc: navOrder.map(key => navLabels[key]).join(' · '), icon: Menu, color: '#5856D6' },
           { key: 'ai', title: t('aiSettings'), desc: `${enableAiGeneration ? t('enabled') || 'Enabled' : t('pending')} · ${provider === 'google' ? t('google') : t('qwen')} · ${model}`, icon: Sparkles, color: '#007AFF' },
+          { key: 'cloud', title: t('cloudBackup'), desc: cloudState.apiConfigured ? (cloudState.enabled ? t('cloudBackupEnabled') : t('cloudBackupDisabled')) : t('cloudBackupNotConfigured'), icon: Cloud, color: '#007AFF' },
           { key: 'data', title: t('dataManagement'), desc: t('clearHistory'), icon: Trash2, color: '#FF3B30' }
         ].map(item => {
           const Icon = item.icon;
@@ -422,7 +476,11 @@ export default function Settings() {
                     {filteredPrefs.map(pref => (
                       <span key={pref.id} className="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-[#F2F2F7] text-gray-700">
                         {pref.item}
-                        <button onClick={() => pref.id && db.preferences.delete(pref.id)}><X size={14} /></button>
+                        <button onClick={async () => {
+                          if (!pref.id) return;
+                          await db.preferences.delete(pref.id);
+                          notifyMealDataChanged();
+                        }}><X size={14} /></button>
                       </span>
                     ))}
                   </div>
@@ -561,6 +619,96 @@ export default function Settings() {
                 </>
               )}
 
+              {activeModal === 'cloud' && (
+                <div className="space-y-4">
+                  <div className="rounded-[24px] bg-[#F2F2F7] p-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="font-bold text-black">{t('cloudBackupDesc')}</p>
+                        <p className="mt-1 text-sm font-medium text-gray-500">
+                          {cloudState.apiConfigured ? (cloudState.enabled ? t('cloudBackupEnabled') : t('cloudBackupDisabled')) : t('cloudBackupNotConfigured')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleToggleCloudBackup}
+                        disabled={!cloudState.apiConfigured}
+                        aria-pressed={cloudState.enabled}
+                        className={clsx(
+                          "relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/30 active:scale-95 disabled:opacity-40",
+                          cloudState.enabled ? "bg-[#007AFF]" : "bg-gray-300"
+                        )}
+                      >
+                        <span className={clsx(
+                          "absolute left-1 top-1 h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200",
+                          cloudState.enabled ? "translate-x-6" : "translate-x-0"
+                        )} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {cloudState.restoreCode && (
+                    <div className="rounded-[24px] bg-[#F2F2F7] p-4">
+                      <p className="text-sm font-bold text-gray-700 uppercase tracking-wider">{t('cloudBackupCode')}</p>
+                      <div className="mt-3 flex items-center gap-2">
+                        <code className="min-w-0 flex-1 rounded-[18px] bg-white px-3 py-3 text-sm font-bold text-black shadow-sm">
+                          {cloudState.restoreCode}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={handleCopyRestoreCode}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#007AFF] shadow-sm active:scale-95"
+                          aria-label={t('copyList')}
+                        >
+                          <Copy size={18} />
+                        </button>
+                      </div>
+                      <p className="mt-3 text-xs font-medium text-gray-400">{t('cloudBackupCodeDesc')}</p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleBackupNow}
+                    disabled={!cloudState.enabled || cloudState.status === 'syncing'}
+                    className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#007AFF] py-3.5 font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+                  >
+                    <RefreshCw size={18} className={clsx(cloudState.status === 'syncing' && "animate-spin")} />
+                    <span>{t('backupNow')}</span>
+                  </button>
+
+                  <div className="space-y-3 rounded-[24px] bg-[#F2F2F7] p-4">
+                    <p className="font-bold text-black">{t('restoreCloudBackup')}</p>
+                    <input
+                      value={restoreCode}
+                      onChange={(event) => setRestoreCode(event.target.value.toUpperCase())}
+                      placeholder={t('restoreCodePlaceholder')}
+                      className="w-full rounded-[20px] border-0 bg-white px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRestoreCloudBackup}
+                      disabled={!cloudState.apiConfigured || !restoreCode.trim() || cloudState.status === 'syncing'}
+                      className="w-full rounded-[20px] bg-white py-3.5 font-semibold text-[#007AFF] shadow-sm transition active:scale-95 disabled:opacity-50"
+                    >
+                      {t('restoreCloudBackup')}
+                    </button>
+                  </div>
+
+                  {cloudState.lastSyncedAt && (
+                    <p className="text-center text-sm font-medium text-gray-400">
+                      {t('lastSyncedAt')} {new Date(cloudState.lastSyncedAt).toLocaleString()}
+                    </p>
+                  )}
+                  {!!cloudMessage && (
+                    <p className="text-center text-sm font-semibold text-gray-500">{cloudMessage}</p>
+                  )}
+                  {cloudState.lastError && (
+                    <p className="text-center text-xs font-medium text-[#FF3B30]">{cloudState.lastError}</p>
+                  )}
+                </div>
+              )}
+
               {activeModal === 'data' && (
                 <div className="space-y-3">
                   <button
@@ -623,7 +771,7 @@ export default function Settings() {
               )}
             </div>
 
-            {activeModal !== 'data' && (
+            {activeModal !== 'data' && activeModal !== 'cloud' && (
               <div className="p-6 border-t border-black/5">
                 <button onClick={handleSave} className="w-full bg-[#007AFF] text-white py-3.5 rounded-[20px] font-semibold shadow-sm hover:bg-[#0056b3] transition-colors active:scale-95 flex items-center justify-center space-x-2">
                   {isSaved ? <><CheckCircle2 size={20} /><span>{t('saved')}</span></> : <span>{t('save')}</span>}

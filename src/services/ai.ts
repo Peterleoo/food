@@ -3,6 +3,7 @@ import { CustomRecipe, db } from "../db";
 import { findLocalRecipe, localRecipes, LocalRecipe, MealType } from "../data/localRecipes";
 import { getHealthProfilePrompt, normalizeUserProfile, type UserProfile } from "../profile";
 import { TASTE_PREFERENCES_STORAGE_KEY, getTastePreferencePrompt, normalizeTastePreferences } from "../tastePreferences";
+import { getLocalDateDaysAgo } from "../utils/date";
 
 interface AiSettings {
   enabled: boolean;
@@ -310,11 +311,13 @@ function normalizeApiKey(value: string) {
 
 function normalizeModel(provider: AiSettings['provider'], model: string) {
   const cleanModel = String(model || '').trim();
+  if (!cleanModel) return getDefaultModel(provider);
   if (provider === 'qwen') {
-    if (['qwen-plus', 'qwen-turbo', 'qwen-max'].includes(cleanModel)) return getDefaultModel(provider);
-    return cleanModel || getDefaultModel(provider);
+    return cleanModel.startsWith('gemini-') ? getDefaultModel(provider) : cleanModel;
   }
-  return cleanModel.startsWith('qwen-') ? getDefaultModel(provider) : (cleanModel || getDefaultModel(provider));
+  return (cleanModel.startsWith('qwen') || cleanModel.startsWith('deepseek') || cleanModel.startsWith('glm'))
+    ? getDefaultModel(provider)
+    : cleanModel;
 }
 
 type GeneratedMealInput = {
@@ -377,19 +380,6 @@ function withTimeout<T>(task: Promise<T>, timeoutMs = AI_TIMEOUT_MS) {
       window.setTimeout(() => reject(new Error('AI request timed out')), timeoutMs);
     })
   ]);
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer) {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.subarray(index, index + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-
-  return window.btoa(binary);
 }
 
 function cleanJsonText(value: string) {
@@ -643,7 +633,7 @@ function normalizeGeneratedMeals(meals: GeneratedMealInput[], language: 'zh' | '
 
 function normalizeGeneratedRecipeDraft(meal: GeneratedMealInput, fallbackMealType: MealType | 'any') {
   const detectedMealType = detectMealTypeIntent(String(meal.mealType || ''));
-  const mealType = fallbackMealType === 'any'
+  const mealType: MealType | 'any' = fallbackMealType === 'any'
     ? detectedMealType || 'any'
     : fallbackMealType;
 
@@ -727,7 +717,7 @@ async function getMealContext() {
   const dislikes = prefs.filter(p => p.type === 'dislike').map(p => p.item);
   const allergies = prefs.filter(p => p.type === 'allergy').map(p => p.item);
 
-  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const threeDaysAgo = getLocalDateDaysAgo(2);
   const recentHistory = await db.mealHistory.where('date').aboveOrEqual(threeDaysAgo).toArray();
 
   const rejected = recentHistory.filter(h => h.status === 'rejected').map(h => h.dishName);
@@ -767,13 +757,13 @@ async function generateAiFallbackDailyPlan(date: string, refreshSeed = 0) {
   return meals;
 }
 
-async function generateLocalSingleMeal(mealType: string, date: string) {
+async function generateLocalSingleMeal(mealType: string, date: string, excludedDishNames: string[] = []) {
   const normalizedType = mealType.toLowerCase() as MealType;
   if (!mealTypes.includes(normalizedType)) return null;
 
   const { likes, dislikes, allergies, rejected, eaten } = await getMealContext();
   const seed = date.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) + Date.now();
-  const recipe = await pickMeal(normalizedType, seed, likes, dislikes, allergies, rejected, eaten);
+  const recipe = await pickMeal(normalizedType, seed, likes, dislikes, allergies, rejected, eaten, excludedDishNames);
 
   return {
     mealType: recipe.mealType,
@@ -793,7 +783,7 @@ function generateLocalReport(history: any[], language: 'zh' | 'en') {
   const preferenceRate = Math.round((liked.length / total) * 100);
   const profile = getBabyProfile();
   const normalizedProfile = normalizeUserProfile(profile);
-  const target = getTargetGroupLabel(normalizedProfile.targetGroup);
+  const target = normalizedProfile.targetGroup;
 
   if (language === 'zh') {
     const advice = target === 'elderly'
@@ -936,7 +926,7 @@ export async function generateDailyPlan(date: string, language: 'zh' | 'en', ref
   const allergies = prefs.filter(p => p.type === 'allergy').map(p => p.item);
 
   // Get recent history to avoid repetition and learn from preference feedback
-  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const threeDaysAgo = getLocalDateDaysAgo(2);
   const recentHistory = await db.mealHistory.where('date').aboveOrEqual(threeDaysAgo).toArray();
 
   const rejected = recentHistory.filter(h => h.status === 'rejected').map(h => h.dishName);
@@ -1047,9 +1037,9 @@ Requirements:
   }
 }
 
-export async function generateSingleMeal(date: string, mealType: string, language: 'zh' | 'en') {
+export async function generateSingleMeal(date: string, mealType: string, language: 'zh' | 'en', excludedDishNames: string[] = []) {
   if (!shouldUseAI()) {
-    return generateLocalSingleMeal(mealType, date);
+    return generateLocalSingleMeal(mealType, date, excludedDishNames);
   }
 
   const prefs = await db.preferences.toArray();
@@ -1057,7 +1047,7 @@ export async function generateSingleMeal(date: string, mealType: string, languag
   const dislikes = prefs.filter(p => p.type === 'dislike').map(p => p.item);
   const allergies = prefs.filter(p => p.type === 'allergy').map(p => p.item);
 
-  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const threeDaysAgo = getLocalDateDaysAgo(2);
   const recentHistory = await db.mealHistory.where('date').aboveOrEqual(threeDaysAgo).toArray();
 
   const rejected = recentHistory.filter(h => h.status === 'rejected').map(h => h.dishName);
@@ -1088,6 +1078,7 @@ ${mealStructurePrompt}
 
 Recently disliked meals (avoid these or similar): ${rejected.join(', ') || 'None'}
 Recently liked meals (use as preference signals, but don't repeat exactly): ${eaten.join(', ') || 'None'}
+Already planned today (do not repeat): ${excludedDishNames.join(', ') || 'None'}
 
 Requirements:
 - Meals must be healthy, low in sodium and sugar, suitable for the target people, and nutritionally balanced.
@@ -1112,7 +1103,7 @@ Requirements:
     if (getAiSettings().provider === 'qwen') {
       const content = await qwenChat(prompt, true);
       const meal = parseJsonObject<GeneratedMealInput>(content, 'Qwen single meal');
-      if (!meal) return generateLocalSingleMeal(mealType, date);
+      if (!meal) return generateLocalSingleMeal(mealType, date, excludedDishNames);
       return normalizeGeneratedMeal(meal, language, normalizeMealType(meal.mealType, mealType.toLowerCase() as MealType));
     }
 
@@ -1139,11 +1130,11 @@ Requirements:
     }));
 
     const meal = parseJsonObject<GeneratedMealInput>(response.text || '{}', 'Google single meal');
-    if (!meal) return generateLocalSingleMeal(mealType, date);
+    if (!meal) return generateLocalSingleMeal(mealType, date, excludedDishNames);
     return normalizeGeneratedMeal(meal, language, normalizeMealType(meal.mealType, mealType.toLowerCase() as MealType));
   } catch (e) {
     console.error("Failed to parse single meal JSON", e);
-    return generateLocalSingleMeal(mealType, date);
+    return generateLocalSingleMeal(mealType, date, excludedDishNames);
   }
 }
 
@@ -1341,6 +1332,14 @@ export async function generateReport(timeframe: 'daily' | 'weekly', history: any
   const specialDietPrompt = getHealthProfilePrompt(profile);
   const tastePreferencePrompt = getTastePreferencePrompt(getTastePreferences());
 
+  const compactHistory = history.map(item => ({
+    date: item.date,
+    mealType: item.mealType,
+    dishName: item.dishName,
+    status: item.status,
+    ingredients: item.ingredients
+  }));
+
   const prompt = `
 Analyze the following meal history for ${profileDescription} over the past ${timeframe} and provide a summary report.
 Status meaning: status "eaten" means the user liked the dish, status "rejected" means the user disliked the dish, status "partial" means neutral or partly liked. Treat these as preference feedback, not literal eating amount.
@@ -1351,7 +1350,7 @@ Cuisine and flavor preferences:
 ${tastePreferencePrompt}
 
 History:
-${JSON.stringify(history)}
+${JSON.stringify(compactHistory)}
 
 Provide:
 1. A summary of their preference patterns (what they liked, disliked, or felt neutral about).
@@ -1379,4 +1378,55 @@ Format as Markdown.
   }));
 
   return response.text || '';
+}
+
+export async function testAiConnection(override?: Partial<AiSettings>) {
+  const current = getAiSettings();
+  const target: AiSettings = {
+    enabled: true,
+    provider: override?.provider || current.provider,
+    apiKey: normalizeApiKey(override?.apiKey ?? current.apiKey),
+    model: normalizeModel(override?.provider || current.provider, override?.model ?? current.model)
+  };
+
+  if (!target.apiKey) {
+    throw new Error('Missing API Key');
+  }
+
+  const startedAt = Date.now();
+  if (target.provider === 'qwen') {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(new Error('AI request timed out')), 15000);
+    try {
+      const response = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${target.apiKey}`
+        },
+        body: JSON.stringify({
+          model: target.model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 16
+        })
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}${text ? `: ${text.slice(0, 160)}` : ''}`);
+      }
+      return { ok: true, model: target.model, latencyMs: Date.now() - startedAt };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  const ai = new GoogleGenAI({ apiKey: target.apiKey });
+  await withTimeout(ai.models.generateContent({
+    model: target.model,
+    contents: 'Reply with OK.',
+    config: { maxOutputTokens: 16 }
+  }), 15000);
+
+  return { ok: true, model: target.model, latencyMs: Date.now() - startedAt };
 }
