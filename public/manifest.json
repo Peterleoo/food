@@ -8,14 +8,10 @@
   "theme_color": "#F2F2F7",
   "icons": [
     {
-      "src": "https://picsum.photos/seed/user-meals/192/192",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "https://picsum.photos/seed/user-meals/512/512",
-      "sizes": "512x512",
-      "type": "image/png"
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }

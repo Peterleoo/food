@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { db, type MealHistory } from '../db';
 import { generateTutorial, generateSingleMeal } from '../services/ai';
-import TutorialModal from '../components/TutorialModal';
+const TutorialModal = lazy(() => import('../components/TutorialModal'));
 import { clsx } from 'clsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ensureRecipeTitle, extractRecipeSectionItems } from '../recipeDisplay';
@@ -648,15 +648,19 @@ export default function Home() {
         </div>
       )}
 
-      <TutorialModal
-        isOpen={isTutorialOpen}
-        onClose={() => setIsTutorialOpen(false)}
-        title={tutorialTitle}
-        content={tutorialContent}
-        imageData={tutorialImage}
-        imageDataList={tutorialImages}
-        isLoading={isTutorialLoading}
-      />
+      {isTutorialOpen && (
+        <Suspense fallback={null}>
+          <TutorialModal
+            isOpen={isTutorialOpen}
+            onClose={() => setIsTutorialOpen(false)}
+            title={tutorialTitle}
+            content={tutorialContent}
+            imageData={tutorialImage}
+            imageDataList={tutorialImages}
+            isLoading={isTutorialLoading}
+          />
+        </Suspense>
+      )}
 
       {errorDialog && (
         <div

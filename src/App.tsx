@@ -3,39 +3,72 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
 import Layout from './components/Layout';
 import Home from './pages/Home';
-import Preferences from './pages/Preferences';
-import Reports from './pages/Reports';
-import Settings from './pages/Settings';
 import { LanguageProvider } from './contexts/LanguageContext';
-import { getInitialNavPath } from './navigation';
+import { getInitialNavPath, NAV_PATHS } from './navigation';
 import { cleanupCloudSync, initializeCloudSync } from './services/sync';
+
+const Preferences = lazy(() => import('./pages/Preferences'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 function InitialRoute() {
   return <Navigate to={getInitialNavPath()} replace />;
 }
 
+function PageFallback() {
+  return (
+    <div className="max-w-2xl mx-auto px-4 space-y-4 page-skeleton">
+      <div className="h-9 w-36 rounded-2xl bg-gray-200/70 animate-pulse" />
+      <div className="h-32 rounded-[28px] bg-white shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse" />
+      <div className="h-32 rounded-[28px] bg-white shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse" />
+    </div>
+  );
+}
+
 function KeepAlivePages() {
   const location = useLocation();
   const activePath = location.pathname;
+  const [visitedPaths, setVisitedPaths] = useState<Set<string>>(() => new Set([activePath]));
+
+  useEffect(() => {
+    setVisitedPaths(prev => {
+      if (prev.has(activePath)) return prev;
+      const next = new Set(prev);
+      next.add(activePath);
+      return next;
+    });
+  }, [activePath]);
 
   return (
     <Layout>
-      <section className={activePath === '/today' ? 'block' : 'hidden'} aria-hidden={activePath !== '/today'}>
+      <section className={activePath === NAV_PATHS.today ? 'block' : 'hidden'} aria-hidden={activePath !== NAV_PATHS.today}>
         <Home />
       </section>
-      <section className={activePath === '/preferences' ? 'block' : 'hidden'} aria-hidden={activePath !== '/preferences'}>
-        <Preferences />
-      </section>
-      <section className={activePath === '/reports' ? 'block' : 'hidden'} aria-hidden={activePath !== '/reports'}>
-        <Reports />
-      </section>
-      <section className={activePath === '/settings' ? 'block' : 'hidden'} aria-hidden={activePath !== '/settings'}>
-        <Settings />
-      </section>
+      {visitedPaths.has(NAV_PATHS.preferences) && (
+        <section className={activePath === NAV_PATHS.preferences ? 'block' : 'hidden'} aria-hidden={activePath !== NAV_PATHS.preferences}>
+          <Suspense fallback={<PageFallback />}>
+            <Preferences />
+          </Suspense>
+        </section>
+      )}
+      {visitedPaths.has(NAV_PATHS.reports) && (
+        <section className={activePath === NAV_PATHS.reports ? 'block' : 'hidden'} aria-hidden={activePath !== NAV_PATHS.reports}>
+          <Suspense fallback={<PageFallback />}>
+            <Reports />
+          </Suspense>
+        </section>
+      )}
+      {visitedPaths.has(NAV_PATHS.settings) && (
+        <section className={activePath === NAV_PATHS.settings ? 'block' : 'hidden'} aria-hidden={activePath !== NAV_PATHS.settings}>
+          <Suspense fallback={<PageFallback />}>
+            <Settings />
+          </Suspense>
+        </section>
+      )}
     </Layout>
   );
 }
