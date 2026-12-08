@@ -938,6 +938,8 @@ export async function generateDailyPlan(date: string, language: 'zh' | 'en', ref
   const mealStructurePrompt = getMealStructurePrompt(profile);
   const specialDietPrompt = getHealthProfilePrompt(profile);
   const tastePreferencePrompt = getTastePreferencePrompt(getTastePreferences());
+  const customRecipes = await db.customRecipes.limit(20).toArray();
+  const customRecipeNames = customRecipes.map(item => item.dishName).filter(Boolean);
 
   const prompt = `
 Generate a healthy daily meal plan for ${profileDescription} for the date ${date}.
@@ -958,6 +960,7 @@ ${mealStructurePrompt}
 
 Recently disliked meals (avoid these or similar): ${rejected.join(', ') || 'None'}
 Recently liked meals (use as preference signals, but don't repeat exactly): ${eaten.join(', ') || 'None'}
+User's saved custom recipes (optional inspiration if appropriate): ${customRecipeNames.join(', ') || 'None'}
 
 Requirements:
 - Meals must be healthy, low in sodium and sugar, suitable for the target people, and nutritionally balanced.
@@ -1059,6 +1062,8 @@ export async function generateSingleMeal(date: string, mealType: string, languag
   const mealStructurePrompt = getMealStructurePrompt(profile);
   const specialDietPrompt = getHealthProfilePrompt(profile);
   const tastePreferencePrompt = getTastePreferencePrompt(getTastePreferences());
+  const customRecipes = await db.customRecipes.limit(20).toArray();
+  const customRecipeNames = customRecipes.map(item => item.dishName).filter(Boolean);
 
   const prompt = `
 Generate a healthy ${mealType} for ${profileDescription} for the date ${date}.
@@ -1078,6 +1083,7 @@ ${mealStructurePrompt}
 
 Recently disliked meals (avoid these or similar): ${rejected.join(', ') || 'None'}
 Recently liked meals (use as preference signals, but don't repeat exactly): ${eaten.join(', ') || 'None'}
+User's saved custom recipes (optional inspiration if appropriate): ${customRecipeNames.join(', ') || 'None'}
 Already planned today (do not repeat): ${excludedDishNames.join(', ') || 'None'}
 
 Requirements:

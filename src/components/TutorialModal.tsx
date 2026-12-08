@@ -1,4 +1,4 @@
-import { X, Square, Loader2, Volume2 } from 'lucide-react';
+import { X, Square, Loader2, Volume2, ChevronLeft, ChevronRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useRef, useEffect } from 'react';
@@ -12,6 +12,7 @@ interface TutorialModalProps {
   imageData?: string;
   imageDataList?: string[];
   isLoading: boolean;
+  footerAction?: React.ReactNode;
 }
 
 function getReadableAudioText(value: string) {
@@ -45,7 +46,16 @@ function pickNaturalVoice(language: 'zh' | 'en') {
     || voices[0];
 }
 
-export default function TutorialModal({ isOpen, onClose, title, content, imageData, imageDataList, isLoading }: TutorialModalProps) {
+export default function TutorialModal({
+  isOpen,
+  onClose,
+  title,
+  content,
+  imageData,
+  imageDataList,
+  isLoading,
+  footerAction
+}: TutorialModalProps) {
   const { language, t } = useLanguage();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
@@ -72,6 +82,27 @@ export default function TutorialModal({ isOpen, onClose, title, content, imageDa
     setIsImagePreviewOpen(false);
     setPreviewIndex(0);
   }, [content, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (isImagePreviewOpen) {
+          setIsImagePreviewOpen(false);
+        } else {
+          onClose();
+        }
+      } else if (isImagePreviewOpen && images.length > 1) {
+        if (event.key === 'ArrowLeft') {
+          setPreviewIndex(prev => (prev - 1 + images.length) % images.length);
+        } else if (event.key === 'ArrowRight') {
+          setPreviewIndex(prev => (prev + 1) % images.length);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isImagePreviewOpen, images.length, onClose]);
 
   const toggleAudio = async () => {
     if (isPlaying && audioRef.current) {
@@ -159,8 +190,14 @@ export default function TutorialModal({ isOpen, onClose, title, content, imageDa
   if (!isOpen) return null;
 
   return (
-    <div className="pwa-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm">
-      <div className="ios-modal-panel bg-white rounded-t-[32px] sm:rounded-[32px] shadow-2xl w-full max-w-lg max-h-[90vh] sm:max-h-[80vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-full sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-300">
+    <div
+      className="pwa-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="ios-modal-panel bg-white rounded-t-[32px] sm:rounded-[32px] shadow-2xl w-full max-w-lg max-h-[90vh] sm:max-h-[80vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-full sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-300"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-6 py-5 border-b border-black/5">
           <h2 className="text-xl font-bold tracking-tight text-black line-clamp-1">{t('recipeDetailTitle')}</h2>
           <div className="flex items-center space-x-2">
@@ -176,13 +213,14 @@ export default function TutorialModal({ isOpen, onClose, title, content, imageDa
             )}
             <button
               onClick={onClose}
+              aria-label={t('close')}
               className="p-2 bg-[#F2F2F7] text-gray-500 hover:text-black hover:bg-gray-200 rounded-full transition-colors active:scale-95"
             >
               <X size={20} />
             </button>
           </div>
         </div>
-        
+
         <div className="ios-modal-scroll flex-1 overflow-y-auto p-6 pb-safe">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center h-40 space-y-4">
@@ -238,13 +276,64 @@ export default function TutorialModal({ isOpen, onClose, title, content, imageDa
             </>
           )}
         </div>
+
+        {footerAction && !isLoading && (
+          <div className="border-t border-black/5 px-6 py-4">
+            {footerAction}
+          </div>
+        )}
       </div>
       {isImagePreviewOpen && images[previewIndex] && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4" onClick={() => setIsImagePreviewOpen(false)}>
-          <button type="button" className="absolute right-4 top-4 rounded-full bg-white/15 p-3 text-white" onClick={() => setIsImagePreviewOpen(false)}>
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
+          onClick={(event) => {
+            event.stopPropagation();
+            setIsImagePreviewOpen(false);
+          }}
+        >
+          <button
+            type="button"
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-3 text-white"
+            onClick={(event) => {
+              event.stopPropagation();
+              setIsImagePreviewOpen(false);
+            }}
+          >
             <X size={24} />
           </button>
-          <img src={images[previewIndex]} alt={title} className="max-h-full max-w-full rounded-[20px] object-contain" />
+          {images.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 p-3 text-white active:scale-95"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setPreviewIndex(prev => (prev - 1 + images.length) % images.length);
+                }}
+              >
+                <ChevronLeft size={24} />
+              </button>
+              <button
+                type="button"
+                className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-white/15 p-3 text-white active:scale-95"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setPreviewIndex(prev => (prev + 1) % images.length);
+                }}
+              >
+                <ChevronRight size={24} />
+              </button>
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-white/15 px-3.5 py-1 text-xs font-semibold text-white">
+                {previewIndex + 1} / {images.length}
+              </div>
+            </>
+          )}
+          <img
+            src={images[previewIndex]}
+            alt={title}
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-full max-w-full rounded-[20px] object-contain"
+          />
         </div>
       )}
     </div>

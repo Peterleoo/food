@@ -2,40 +2,83 @@ import { useState, useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useLanguage } from '../contexts/LanguageContext';
 import { db } from '../db';
-import { User, Globe, Trash2, CheckCircle2, Sparkles, Heart, HeartOff, AlertTriangle, Plus, X, Menu, ArrowUp, ArrowDown, RotateCcw, ChevronRight, Download, Upload, Cloud, Copy, RefreshCw } from 'lucide-react';
+import {
+  User,
+  Globe,
+  Trash2,
+  CheckCircle2,
+  Sparkles,
+  Heart,
+  HeartOff,
+  AlertTriangle,
+  Plus,
+  X,
+  Menu,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
+  ChevronRight,
+  Download,
+  Upload,
+  Cloud,
+  Copy,
+  RefreshCw,
+  PlugZap
+} from 'lucide-react';
 import { clsx } from 'clsx';
 import { DEFAULT_NAV_ORDER, NAV_ORDER_CHANGE_EVENT, NAV_ORDER_STORAGE_KEY, loadNavOrder, type NavItemKey } from '../navigation';
-import { HEALTH_CONDITION_OPTIONS, USER_PROFILE_CHANGE_EVENT, USER_PROFILE_STORAGE_KEY, getHealthConditionLabels, normalizeUserProfile, type HealthConditionKey } from '../profile';
-import { CUISINE_PREFERENCE_OPTIONS, TASTE_PREFERENCES_STORAGE_KEY, getCuisinePreferenceLabels, normalizeTastePreferences, type CuisinePreferenceKey } from '../tastePreferences';
-import { CLOUD_SYNC_CHANGE_EVENT, backupNow, disableCloudSync, enableCloudSync, getCloudSyncState, notifyMealDataChanged, restoreFromCloudCode } from '../services/sync';
+import {
+  HEALTH_CONDITION_OPTIONS,
+  USER_PROFILE_CHANGE_EVENT,
+  USER_PROFILE_STORAGE_KEY,
+  getHealthConditionLabels,
+  normalizeUserProfile,
+  type HealthConditionKey
+} from '../profile';
+import {
+  CUISINE_PREFERENCE_OPTIONS,
+  TASTE_PREFERENCES_STORAGE_KEY,
+  getCuisinePreferenceLabels,
+  normalizeTastePreferences,
+  type CuisinePreferenceKey
+} from '../tastePreferences';
+import {
+  CLOUD_SYNC_CHANGE_EVENT,
+  backupNow,
+  disableCloudSync,
+  enableCloudSync,
+  getCloudSyncState,
+  notifyMealDataChanged,
+  restoreFromCloudCode
+} from '../services/sync';
+import { testAiConnection } from '../services/ai';
+
+const GOOGLE_MODEL_OPTIONS = [
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro'
+];
 
 const QWEN_MODEL_OPTIONS = [
   'deepseek-v4-flash',
   'qwen3.7-plus',
   'qwen3.6-flash-2026-04-16',
-  'qwen3.5-ocr',
   'qwen3.6-35b-a3b',
-  'qwen3.7-max-2026-05-17',
-  'qwen3.7-max-2026-06-08',
-  'glm-5.1',
   'qwen3.7-max-preview',
-  'qwen3.5-plus-2026-04-20'
+  'glm-5.1',
+  'qwen-plus',
+  'qwen-turbo'
 ];
 
 const EXPORT_LOCAL_STORAGE_KEYS = [
-  'babyProfile',
+  USER_PROFILE_STORAGE_KEY,
   'aiSettings',
   TASTE_PREFERENCES_STORAGE_KEY,
   NAV_ORDER_STORAGE_KEY,
   'app_language'
 ];
 
-function normalizeSettingsModel(provider: 'google' | 'qwen', value: string) {
-  if (provider === 'qwen') {
-    return QWEN_MODEL_OPTIONS.includes(value) ? value : 'deepseek-v4-flash';
-  }
-  return value || 'gemini-3-flash-preview';
-}
+type SettingsModalKey = 'profile' | 'app' | 'ai' | 'preferences' | 'navigation' | 'cloud' | 'data';
 
 export default function Settings() {
   const { language, setLanguage, t } = useLanguage();
@@ -51,7 +94,7 @@ export default function Settings() {
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('gemini-3-flash-preview');
   const [navOrder, setNavOrder] = useState<NavItemKey[]>(() => loadNavOrder());
-  const [activeModal, setActiveModal] = useState<null | 'profile' | 'app' | 'ai' | 'preferences' | 'navigation' | 'cloud' | 'data'>(null);
+  const [activeModal, setActiveModal] = useState<SettingsModalKey | null>(null);
   const [newItem, setNewItem] = useState('');
   const [activePrefTab, setActivePrefTab] = useState<'like' | 'dislike' | 'allergy'>('like');
   const [cuisinePreferences, setCuisinePreferences] = useState<CuisinePreferenceKey[]>([]);
@@ -62,11 +105,13 @@ export default function Settings() {
   const [cloudState, setCloudState] = useState(() => getCloudSyncState());
   const [cloudMessage, setCloudMessage] = useState('');
   const [restoreCode, setRestoreCode] = useState('');
+  const [isTestingAi, setIsTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
-      const data = localStorage.getItem('babyProfile');
+      const data = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
       if (data) {
         const profile = normalizeUserProfile(JSON.parse(data));
         setAge(profile.age);
@@ -83,7 +128,7 @@ export default function Settings() {
         setEnableAiGeneration(Boolean(settings.enabled));
         setProvider(nextProvider);
         if (settings.apiKey) setApiKey(settings.apiKey);
-        setModel(normalizeSettingsModel(nextProvider, settings.model || ''));
+        setModel(String(settings.model || (nextProvider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')));
       }
       const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
       if (tasteData) {
@@ -92,7 +137,7 @@ export default function Settings() {
         setTasteNote(tastePreferences.note);
       }
       setNavOrder(loadNavOrder());
-    } catch (e) {}
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -101,32 +146,93 @@ export default function Settings() {
     return () => window.removeEventListener(CLOUD_SYNC_CHANGE_EVENT, syncCloudState);
   }, []);
 
-  const handleSave = () => {
-    localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify({
-      age,
-      gender,
-      targetGroup,
-      peopleCount,
-      healthConditions,
-      healthConditionNote: healthConditionNote.trim()
-    }));
-    localStorage.setItem(NAV_ORDER_STORAGE_KEY, JSON.stringify(navOrder));
-    localStorage.setItem('aiSettings', JSON.stringify({
-      enabled: enableAiGeneration,
-      provider,
-      apiKey: apiKey.trim(),
-      model
-    }));
-    localStorage.setItem(TASTE_PREFERENCES_STORAGE_KEY, JSON.stringify({
-      cuisines: cuisinePreferences,
-      note: tasteNote.trim()
-    }));
-    window.dispatchEvent(new Event(USER_PROFILE_CHANGE_EVENT));
-    window.dispatchEvent(new Event(NAV_ORDER_CHANGE_EVENT));
-    notifyMealDataChanged();
+  useEffect(() => {
+    if (!activeModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveModal(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeModal]);
+
+  const finishSave = () => {
     setIsSaved(true);
     setActiveModal(null);
-    setTimeout(() => setIsSaved(false), 2000);
+    window.setTimeout(() => setIsSaved(false), 1800);
+  };
+
+  const handleSaveCurrentModal = () => {
+    if (activeModal === 'profile') {
+      localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify({
+        age,
+        gender,
+        targetGroup,
+        peopleCount,
+        healthConditions,
+        healthConditionNote: healthConditionNote.trim()
+      }));
+      window.dispatchEvent(new Event(USER_PROFILE_CHANGE_EVENT));
+      notifyMealDataChanged();
+      finishSave();
+      return;
+    }
+
+    if (activeModal === 'preferences') {
+      localStorage.setItem(TASTE_PREFERENCES_STORAGE_KEY, JSON.stringify({
+        cuisines: cuisinePreferences,
+        note: tasteNote.trim()
+      }));
+      notifyMealDataChanged();
+      finishSave();
+      return;
+    }
+
+    if (activeModal === 'navigation') {
+      localStorage.setItem(NAV_ORDER_STORAGE_KEY, JSON.stringify(navOrder));
+      window.dispatchEvent(new Event(NAV_ORDER_CHANGE_EVENT));
+      notifyMealDataChanged();
+      finishSave();
+      return;
+    }
+
+    if (activeModal === 'ai') {
+      localStorage.setItem('aiSettings', JSON.stringify({
+        enabled: enableAiGeneration,
+        provider,
+        apiKey: apiKey.trim(),
+        model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
+      }));
+      finishSave();
+      return;
+    }
+
+    if (activeModal === 'app') {
+      notifyMealDataChanged();
+      finishSave();
+    }
+  };
+
+  const handleTestAiConnection = async () => {
+    setIsTestingAi(true);
+    setAiTestResult(null);
+    try {
+      const result = await testAiConnection({
+        provider,
+        apiKey: apiKey.trim(),
+        model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
+      });
+      setAiTestResult({
+        ok: true,
+        text: `${t('connectionSuccess')} (${result.latencyMs}ms)`
+      });
+    } catch (error) {
+      setAiTestResult({
+        ok: false,
+        text: `${t('connectionFailed')}: ${error instanceof Error ? error.message : String(error)}`
+      });
+    } finally {
+      setIsTestingAi(false);
+    }
   };
 
   const handleAddPreference = async (event: React.FormEvent) => {
@@ -263,7 +369,7 @@ export default function Settings() {
     : `${t(targetGroup)} · ${t('servings')} ${peopleCount}`;
   const healthSummary = healthConditions.length
     ? getHealthConditionLabels(healthConditions, language).join('、')
-    : (language === 'zh' ? '无特殊限制' : 'No special constraints');
+    : t('noSpecialDiet');
   const fullProfileSummary = `${profileSummary} · ${healthSummary}`;
   const prefCounts = {
     like: preferences?.filter(item => item.type === 'like').length || 0,
@@ -272,7 +378,7 @@ export default function Settings() {
   };
   const cuisineSummary = cuisinePreferences.length
     ? getCuisinePreferenceLabels(cuisinePreferences, language).join('、')
-    : (language === 'zh' ? '未选菜系' : 'No cuisine selected');
+    : t('noCuisineSelected');
   const filteredPrefs = preferences?.filter(p => p.type === activePrefTab) || [];
   const navLabels: Record<NavItemKey, string> = {
     today: t('navToday'),
@@ -280,6 +386,7 @@ export default function Settings() {
     reports: t('navReports'),
     settings: t('navSettings')
   };
+
   const moveNavItem = (index: number, direction: -1 | 1) => {
     const nextIndex = index + direction;
     if (nextIndex < 0 || nextIndex >= navOrder.length) return;
@@ -287,16 +394,20 @@ export default function Settings() {
     [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
     setNavOrder(next);
   };
+
   const handlePeopleCountChange = (value: string) => {
     const nextValue = value.replace(/\D/g, '');
     setPeopleCount(nextValue ? Math.max(1, Number(nextValue)) : 1);
   };
+
   const toggleHealthCondition = (key: HealthConditionKey) => {
     setHealthConditions(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   };
+
   const toggleCuisinePreference = (key: CuisinePreferenceKey) => {
     setCuisinePreferences(prev => prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]);
   };
+
   const getModalTitle = () => {
     if (activeModal === 'profile') return t('babyProfile');
     if (activeModal === 'preferences') return t('prefTitle');
@@ -307,48 +418,103 @@ export default function Settings() {
     return t('aiSettings');
   };
 
+  const settingGroups: Array<{
+    title: string;
+    items: Array<{ key: SettingsModalKey; title: string; desc: string; icon: any; color: string }>;
+  }> = [
+    {
+      title: t('settingsGroupDiet'),
+      items: [
+        { key: 'profile', title: t('babyProfile'), desc: fullProfileSummary, icon: User, color: '#FF9500' },
+        {
+          key: 'preferences',
+          title: t('prefTitle'),
+          desc: `${t('likes')} ${prefCounts.like} · ${t('dislikes')} ${prefCounts.dislike} · ${t('allergies')} ${prefCounts.allergy} · ${cuisineSummary}`,
+          icon: Heart,
+          color: '#FF2D55'
+        }
+      ]
+    },
+    {
+      title: t('settingsGroupSystem'),
+      items: [
+        {
+          key: 'ai',
+          title: t('aiSettings'),
+          desc: `${enableAiGeneration ? t('enabled') : t('disabled')} · ${provider === 'google' ? t('google') : t('qwen')} · ${model}`,
+          icon: Sparkles,
+          color: '#007AFF'
+        },
+        { key: 'app', title: t('appSettings'), desc: language === 'zh' ? '中文' : 'English', icon: Globe, color: '#34C759' },
+        { key: 'navigation', title: t('bottomNavSettings'), desc: navOrder.map(key => navLabels[key]).join(' · '), icon: Menu, color: '#5856D6' }
+      ]
+    },
+    {
+      title: t('settingsGroupData'),
+      items: [
+        {
+          key: 'cloud',
+          title: t('cloudBackup'),
+          desc: cloudState.apiConfigured ? (cloudState.enabled ? t('cloudBackupEnabled') : t('cloudBackupDisabled')) : t('cloudBackupNotConfigured'),
+          icon: Cloud,
+          color: '#0EA5E9'
+        },
+        { key: 'data', title: t('dataManagement'), desc: t('exportDataDesc'), icon: Trash2, color: '#FF3B30' }
+      ]
+    }
+  ];
+
+  const modelSuggestions = provider === 'google' ? GOOGLE_MODEL_OPTIONS : QWEN_MODEL_OPTIONS;
+
   return (
-    <div className="max-w-2xl mx-auto space-y-6 px-2">
+    <div className="max-w-2xl mx-auto space-y-6 px-2 pb-6">
       <div className="px-2">
         <h2 className="text-3xl font-bold tracking-tight text-black">{t('settingsTitle')}</h2>
-        <p className="text-gray-500 font-medium mt-1">{t('settingsDesc')}</p>
       </div>
 
-      <div className="space-y-4 px-2">
-        {[
-          { key: 'profile', title: t('babyProfile'), desc: fullProfileSummary, icon: User, color: '#FF9500' },
-          { key: 'preferences', title: t('prefTitle'), desc: `${t('likes')} ${prefCounts.like} · ${t('dislikes')} ${prefCounts.dislike} · ${t('allergies')} ${prefCounts.allergy} · ${cuisineSummary}`, icon: Heart, color: '#34C759' },
-          { key: 'app', title: t('appSettings'), desc: language === 'zh' ? '中文' : 'English', icon: Globe, color: '#34C759' },
-          { key: 'navigation', title: t('bottomNavSettings'), desc: navOrder.map(key => navLabels[key]).join(' · '), icon: Menu, color: '#5856D6' },
-          { key: 'ai', title: t('aiSettings'), desc: `${enableAiGeneration ? t('enabled') || 'Enabled' : t('pending')} · ${provider === 'google' ? t('google') : t('qwen')} · ${model}`, icon: Sparkles, color: '#007AFF' },
-          { key: 'cloud', title: t('cloudBackup'), desc: cloudState.apiConfigured ? (cloudState.enabled ? t('cloudBackupEnabled') : t('cloudBackupDisabled')) : t('cloudBackupNotConfigured'), icon: Cloud, color: '#007AFF' },
-          { key: 'data', title: t('dataManagement'), desc: t('clearHistory'), icon: Trash2, color: '#FF3B30' }
-        ].map(item => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.key}
-              onClick={() => setActiveModal(item.key as any)}
-              className="w-full bg-white rounded-[28px] shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-5 flex items-center justify-between gap-4 text-left active:scale-[0.99] transition-all"
-            >
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: `${item.color}1A` }}>
-                  <Icon style={{ color: item.color }} size={21} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg font-bold text-black tracking-tight">{item.title}</h3>
-                  <p className="text-sm text-gray-500 truncate">{item.desc}</p>
-                </div>
-              </div>
-              <ChevronRight className="shrink-0 text-gray-300" size={19} strokeWidth={1.8} />
-            </button>
-          );
-        })}
+      <div className="space-y-6 px-2">
+        {settingGroups.map(group => (
+          <section key={group.title} className="space-y-2.5">
+            <h3 className="px-2 text-xs font-bold uppercase tracking-wider text-gray-400">{group.title}</h3>
+            <div className="space-y-3">
+              {group.items.map(item => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => {
+                      setAiTestResult(null);
+                      setActiveModal(item.key);
+                    }}
+                    className="w-full bg-white rounded-[26px] shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-4.5 flex items-center justify-between gap-4 text-left active:scale-[0.99] transition-all"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: `${item.color}1A` }}>
+                        <Icon style={{ color: item.color }} size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-base font-bold text-black tracking-tight">{item.title}</h4>
+                        <p className="text-xs text-gray-500 truncate mt-0.5">{item.desc}</p>
+                      </div>
+                    </div>
+                    <ChevronRight className="shrink-0 text-gray-300" size={18} strokeWidth={1.8} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </div>
 
       {activeModal && (
-        <div className="pwa-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm">
-          <div className="ios-modal-panel bg-white rounded-t-[32px] sm:rounded-[32px] shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+        <div
+          className="pwa-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="ios-modal-panel bg-white rounded-t-[32px] sm:rounded-[32px] shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-center justify-between px-6 py-5 border-b border-black/5">
               <h2 className="text-xl font-bold tracking-tight text-black">
                 {getModalTitle()}
@@ -417,10 +583,10 @@ export default function Settings() {
                   <div className="space-y-3">
                     <div>
                       <label className="block text-sm font-bold text-gray-700 uppercase tracking-wider">
-                        {language === 'zh' ? '特殊饮食' : 'Special diet'}
+                        {t('specialDiet')}
                       </label>
                       <p className="mt-1 text-xs font-medium text-gray-400">
-                        {language === 'zh' ? '用于生成餐单时避开或调整食材，不替代医生建议。' : 'Used to guide meal generation. It does not replace medical advice.'}
+                        {t('specialDietHint')}
                       </p>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -447,7 +613,7 @@ export default function Settings() {
                       value={healthConditionNote}
                       onChange={(event) => setHealthConditionNote(event.target.value)}
                       rows={3}
-                      placeholder={language === 'zh' ? '其他情况、医生建议或需要避开的饮食要求（选填）' : 'Other conditions, clinician guidance, or dietary limits (optional)'}
+                      placeholder={t('specialDietPlaceholder')}
                       className="w-full resize-none bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     />
                   </div>
@@ -487,10 +653,10 @@ export default function Settings() {
                   <div className="space-y-3 pt-2">
                     <div>
                       <label className="block text-sm font-bold text-gray-700 uppercase tracking-wider">
-                        {language === 'zh' ? '菜系口味' : 'Cuisine flavor'}
+                        {t('cuisineFlavor')}
                       </label>
                       <p className="mt-1 text-xs font-medium text-gray-400">
-                        {language === 'zh' ? '影响 AI 生成餐单的口味方向，默认优先常见普通食材。' : 'Guides AI meal flavor. Common everyday ingredients are preferred by default.'}
+                        {t('cuisineFlavorHint')}
                       </p>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -517,7 +683,7 @@ export default function Settings() {
                       value={tasteNote}
                       onChange={(event) => setTasteNote(event.target.value)}
                       rows={3}
-                      placeholder={language === 'zh' ? '补充口味偏好，比如少辣、偏软烂、不要奶香等（选填）' : 'Add flavor notes, such as less spicy, softer texture, no creamy taste (optional)'}
+                      placeholder={t('cuisineFlavorPlaceholder')}
                       className="w-full resize-none bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     />
                   </div>
@@ -597,25 +763,90 @@ export default function Settings() {
                     </button>
                   </label>
                   <div className="grid grid-cols-2 gap-3">
-                    <button onClick={() => { setProvider('google'); setModel('gemini-3-flash-preview'); }} className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'google' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}>{t('google')}</button>
-                    <button onClick={() => { setProvider('qwen'); setModel('deepseek-v4-flash'); }} className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'qwen' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}>{t('qwen')}</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProvider('google');
+                        setModel('gemini-3-flash-preview');
+                        setAiTestResult(null);
+                      }}
+                      className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'google' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}
+                    >
+                      {t('google')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProvider('qwen');
+                        setModel('deepseek-v4-flash');
+                        setAiTestResult(null);
+                      }}
+                      className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'qwen' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}
+                    >
+                      {t('qwen')}
+                    </button>
                   </div>
-                  <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={provider === 'google' ? 'Gemini API Key' : 'DashScope API Key'} className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
-                  <select value={model} onChange={(e) => setModel(e.target.value)} className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]">
-                    {provider === 'google' ? (
-                      <>
-                        <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
-                        <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                      </>
-                    ) : (
-                      <>
-                        {QWEN_MODEL_OPTIONS.map(option => (
-                          <option key={option} value={option}>{option}</option>
-                        ))}
-                      </>
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => {
+                      setApiKey(e.target.value);
+                      setAiTestResult(null);
+                    }}
+                    placeholder={provider === 'google' ? 'Gemini API Key' : 'DashScope API Key'}
+                    className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                  <div className="space-y-2.5">
+                    <input
+                      value={model}
+                      onChange={(e) => {
+                        setModel(e.target.value);
+                        setAiTestResult(null);
+                      }}
+                      placeholder={t('customModelHint')}
+                      className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {modelSuggestions.map(option => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => {
+                            setModel(option);
+                            setAiTestResult(null);
+                          }}
+                          className={clsx(
+                            "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                            model === option
+                              ? "bg-[#007AFF]/10 text-[#007AFF]"
+                              : "bg-[#F2F2F7] text-gray-500 hover:text-black"
+                          )}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleTestAiConnection}
+                      disabled={isTestingAi || !apiKey.trim()}
+                      className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#F2F2F7] py-3 text-sm font-semibold text-[#007AFF] hover:bg-gray-200 transition-colors active:scale-95 disabled:opacity-50"
+                    >
+                      <PlugZap size={16} className={clsx(isTestingAi && "animate-pulse")} />
+                      <span>{isTestingAi ? t('testingConnection') : t('testConnection')}</span>
+                    </button>
+                    {aiTestResult && (
+                      <p className={clsx(
+                        "rounded-[16px] px-4 py-2.5 text-xs font-semibold",
+                        aiTestResult.ok ? "bg-[#34C759]/10 text-[#1F8A3B]" : "bg-[#FF3B30]/10 text-[#FF3B30]"
+                      )}>
+                        {aiTestResult.text}
+                      </p>
                     )}
-                  </select>
+                  </div>
                 </>
               )}
 
@@ -773,7 +1004,7 @@ export default function Settings() {
 
             {activeModal !== 'data' && activeModal !== 'cloud' && (
               <div className="p-6 border-t border-black/5">
-                <button onClick={handleSave} className="w-full bg-[#007AFF] text-white py-3.5 rounded-[20px] font-semibold shadow-sm hover:bg-[#0056b3] transition-colors active:scale-95 flex items-center justify-center space-x-2">
+                <button onClick={handleSaveCurrentModal} className="w-full bg-[#007AFF] text-white py-3.5 rounded-[20px] font-semibold shadow-sm hover:bg-[#0056b3] transition-colors active:scale-95 flex items-center justify-center space-x-2">
                   {isSaved ? <><CheckCircle2 size={20} /><span>{t('saved')}</span></> : <span>{t('save')}</span>}
                 </button>
               </div>
