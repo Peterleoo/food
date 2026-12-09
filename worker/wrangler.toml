@@ -8,4 +8,4 @@ ALLOWED_ORIGIN = "*"
 [[d1_databases]]
 binding = "DB"
 database_name = "daily-meals-sync"
-database_id = "replace-with-your-d1-database-id"
+database_id = "ab9d5872-ee3b-41bf-8f64-a8d97a88c6d2"

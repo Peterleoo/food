@@ -15,8 +15,6 @@ import {
   Copy,
   Check,
   RotateCcw,
-  ShoppingBag,
-  UtensilsCrossed,
   SlidersHorizontal
 } from 'lucide-react';
 import { db, type MealHistory } from '../db';
@@ -328,94 +326,109 @@ export default function Home() {
   }, [selectedMeals?.length]);
 
   return (
-    <div className="space-y-5 max-w-2xl mx-auto px-2">
+    <div className="space-y-4 max-w-2xl mx-auto px-2">
       <div className="space-y-3 px-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="truncate text-3xl font-bold tracking-tight text-black">
             {activeView === 'meals' ? t('todaysPlan') : t('shoppingList')}
           </h2>
 
-          {activeView === 'meals' && (
+          {activeView === 'meals' ? (
             <button
               onClick={handleGeneratePlan}
               disabled={isGenerating}
-              className="flex shrink-0 items-center space-x-2 bg-[#007AFF]/10 text-[#007AFF] px-4 py-2 rounded-full font-semibold hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-4 text-sm font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
             >
-              <RefreshCw size={17} className={clsx(isGenerating && "animate-spin")} />
-              <span className="text-sm">{selectedMeals?.length ? t('regenerate') : t('generatePlan')}</span>
+              <RefreshCw size={15} className={clsx(isGenerating && "animate-spin")} />
+              <span>{selectedMeals?.length ? t('regenerate') : t('generatePlan')}</span>
             </button>
+          ) : shoppingList.length > 0 ? (
+            <button
+              type="button"
+              onClick={handleCopyShoppingList}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-4 text-sm font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors active:scale-95"
+            >
+              {isCopied ? <Check size={15} /> : <Copy size={15} />}
+              <span>{isCopied ? t('copied') : t('copyList')}</span>
+            </button>
+          ) : (
+            <div className="h-9" />
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="inline-flex items-center rounded-full bg-white p-1 shadow-[0_4px_16px_rgb(0,0,0,0.04)]">
-            <button
-              type="button"
-              onClick={() => setSelectedDate(prev => shiftLocalDate(prev, -1))}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-[#F2F2F7] hover:text-black active:scale-95 transition-colors"
-              aria-label="Previous day"
-            >
-              <ChevronLeft size={16} />
-            </button>
+        <div className="grid w-full grid-cols-2 rounded-2xl bg-black/[0.05] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveView('meals')}
+            className={clsx(
+              "flex h-9 items-center justify-center rounded-[12px] text-sm font-semibold transition-all",
+              activeView === 'meals'
+                ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
+                : "text-gray-500 hover:text-black"
+            )}
+          >
+            {t('mealPlanTitle')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('shopping')}
+            className={clsx(
+              "flex h-9 items-center justify-center gap-1.5 rounded-[12px] text-sm font-semibold transition-all",
+              activeView === 'shopping'
+                ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
+                : "text-gray-500 hover:text-black"
+            )}
+          >
+            <span>{t('shoppingList')}</span>
+            {shoppingList.length > 0 && (
+              <span className={clsx(
+                "rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums",
+                activeView === 'shopping' ? "bg-[#007AFF]/10 text-[#007AFF]" : "bg-black/[0.06] text-gray-500"
+              )}>
+                {shoppingList.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(prev => shiftLocalDate(prev, -1))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
+            aria-label="Previous day"
+          >
+            <ChevronLeft size={18} />
+          </button>
+
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setSelectedDate(today)}
-              className="flex items-center gap-1.5 px-2.5 text-xs font-semibold text-black"
+              className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium active:opacity-70"
             >
-              {relativeTag && <span className="text-[#007AFF]">{relativeTag}</span>}
+              {relativeTag && <span className="font-semibold text-[#007AFF]">{relativeTag}</span>}
               <span className="text-gray-500">{dateLabel}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(prev => shiftLocalDate(prev, 1))}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-[#F2F2F7] hover:text-black active:scale-95 transition-colors"
-              aria-label="Next day"
-            >
-              <ChevronRight size={16} />
             </button>
             {selectedDate !== today && (
               <button
                 type="button"
                 onClick={() => setSelectedDate(today)}
-                className="ml-0.5 mr-1 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-bold text-[#007AFF] active:scale-95"
+                className="rounded-full bg-[#007AFF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#007AFF] active:scale-95"
               >
                 {t('backToToday')}
               </button>
             )}
           </div>
 
-          <div className="inline-flex rounded-full bg-gray-200/70 p-1">
-            <button
-              type="button"
-              onClick={() => setActiveView('meals')}
-              className={clsx(
-                "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all",
-                activeView === 'meals' ? "bg-white text-black shadow-sm" : "text-gray-500 hover:text-gray-800"
-              )}
-            >
-              <UtensilsCrossed size={14} />
-              <span>{t('mealPlanTitle')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('shopping')}
-              className={clsx(
-                "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all",
-                activeView === 'shopping' ? "bg-white text-black shadow-sm" : "text-gray-500 hover:text-gray-800"
-              )}
-            >
-              <ShoppingBag size={14} />
-              <span>{t('shoppingList')}</span>
-              {shoppingList.length > 0 && (
-                <span className={clsx(
-                  "rounded-full px-1.5 py-0.2 text-[10px] font-bold",
-                  activeView === 'shopping' ? "bg-[#007AFF]/10 text-[#007AFF]" : "bg-black/5 text-gray-500"
-                )}>
-                  {shoppingList.length}
-                </span>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedDate(prev => shiftLocalDate(prev, 1))}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
+            aria-label="Next day"
+          >
+            <ChevronRight size={18} />
+          </button>
         </div>
       </div>
 
@@ -564,33 +577,23 @@ export default function Home() {
         <div className="space-y-4 px-2 pb-6 page-skeleton">
           {shoppingList.length ? (
             <>
-              <div className="flex items-center justify-between gap-3 rounded-[24px] bg-white px-4 py-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-                <div className="flex items-center gap-2 text-sm font-semibold text-gray-600">
+              <div className="flex items-center justify-between px-2 py-0.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
                   <span>{t('boughtProgress')}</span>
-                  <span className="rounded-full bg-[#F2F2F7] px-2.5 py-0.5 text-xs font-bold text-black">
+                  <span className="rounded-full bg-black/[0.06] px-2.5 py-0.5 font-bold text-black tabular-nums">
                     {boughtCount} / {shoppingList.length}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {boughtCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setBoughtShoppingItems(new Set())}
-                      className="flex items-center gap-1 rounded-full bg-[#F2F2F7] px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-200 active:scale-95"
-                    >
-                      <RotateCcw size={13} />
-                      <span>{t('resetBought')}</span>
-                    </button>
-                  )}
+                {boughtCount > 0 && (
                   <button
                     type="button"
-                    onClick={handleCopyShoppingList}
-                    className="flex items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 active:scale-95"
+                    onClick={() => setBoughtShoppingItems(new Set())}
+                    className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
                   >
-                    {isCopied ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{isCopied ? t('copied') : t('copyList')}</span>
+                    <RotateCcw size={12} />
+                    <span>{t('resetBought')}</span>
                   </button>
-                </div>
+                )}
               </div>
 
               {groupedShoppingList.map(group => (

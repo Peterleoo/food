@@ -44,11 +44,13 @@ import {
 } from '../tastePreferences';
 import {
   CLOUD_SYNC_CHANGE_EVENT,
+  CLOUD_SYNC_DATA_RESTORED_EVENT,
   backupNow,
   disableCloudSync,
   enableCloudSync,
   getCloudSyncState,
   notifyMealDataChanged,
+  pullCloudBackup,
   restoreFromCloudCode
 } from '../services/sync';
 import { testAiConnection } from '../services/ai';
@@ -110,34 +112,40 @@ export default function Settings() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    try {
-      const data = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
-      if (data) {
-        const profile = normalizeUserProfile(JSON.parse(data));
-        setAge(profile.age);
-        setGender(profile.gender);
-        setTargetGroup(profile.targetGroup);
-        setPeopleCount(profile.peopleCount);
-        setHealthConditions(profile.healthConditions);
-        setHealthConditionNote(profile.healthConditionNote);
-      }
-      const aiData = localStorage.getItem('aiSettings');
-      if (aiData) {
-        const settings = JSON.parse(aiData);
-        const nextProvider = 'shared';
-        setEnableAiGeneration(Boolean(settings.enabled));
-        setProvider(nextProvider);
-        if (settings.apiKey) { delete settings.apiKey; localStorage.setItem('aiSettings', JSON.stringify(settings)); }
-        setModel(String(settings.model || 'gemini-3-flash-preview'));
-      }
-      const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
-      if (tasteData) {
-        const tastePreferences = normalizeTastePreferences(JSON.parse(tasteData));
-        setCuisinePreferences(tastePreferences.cuisines);
-        setTasteNote(tastePreferences.note);
-      }
-      setNavOrder(loadNavOrder());
-    } catch {}
+    const syncFromStorage = () => {
+      try {
+        const data = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
+        if (data) {
+          const profile = normalizeUserProfile(JSON.parse(data));
+          setAge(profile.age);
+          setGender(profile.gender);
+          setTargetGroup(profile.targetGroup);
+          setPeopleCount(profile.peopleCount);
+          setHealthConditions(profile.healthConditions);
+          setHealthConditionNote(profile.healthConditionNote);
+        }
+        const aiData = localStorage.getItem('aiSettings');
+        if (aiData) {
+          const settings = JSON.parse(aiData);
+          const nextProvider = 'shared';
+          setEnableAiGeneration(Boolean(settings.enabled));
+          setProvider(nextProvider);
+          if (settings.apiKey) { delete settings.apiKey; localStorage.setItem('aiSettings', JSON.stringify(settings)); }
+          setModel(String(settings.model || 'gemini-3-flash-preview'));
+        }
+        const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
+        if (tasteData) {
+          const tastePreferences = normalizeTastePreferences(JSON.parse(tasteData));
+          setCuisinePreferences(tastePreferences.cuisines);
+          setTasteNote(tastePreferences.note);
+        }
+        setNavOrder(loadNavOrder());
+      } catch {}
+    };
+
+    syncFromStorage();
+    window.addEventListener(CLOUD_SYNC_DATA_RESTORED_EVENT, syncFromStorage);
+    return () => window.removeEventListener(CLOUD_SYNC_DATA_RESTORED_EVENT, syncFromStorage);
   }, []);
 
   useEffect(() => {
@@ -341,6 +349,20 @@ export default function Settings() {
     const next = getCloudSyncState();
     setCloudState(next);
     setCloudMessage(next.status === 'error' ? t('cloudBackupFailed') : t('cloudBackupSaved'));
+  };
+
+  const handlePullNow = async () => {
+    const result = await pullCloudBackup(true);
+    setCloudState(getCloudSyncState());
+    if (result === 'error') {
+      setCloudMessage(t('cloudBackupFailed'));
+    } else if (result === 'pulled') {
+      setCloudMessage(t('cloudBackupPulled'));
+    } else if (result === 'empty') {
+      setCloudMessage(t('cloudBackupSaved'));
+    } else {
+      setCloudMessage(t('cloudBackupUpToDate'));
+    }
   };
 
   const handleRestoreCloudBackup = async () => {
@@ -832,15 +854,26 @@ export default function Settings() {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleBackupNow}
-                    disabled={!cloudState.enabled || cloudState.status === 'syncing'}
-                    className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#007AFF] py-3.5 font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
-                  >
-                    <RefreshCw size={18} className={clsx(cloudState.status === 'syncing' && "animate-spin")} />
-                    <span>{t('backupNow')}</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleBackupNow}
+                      disabled={!cloudState.enabled || cloudState.status === 'syncing'}
+                      className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#007AFF] py-3.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+                    >
+                      <RefreshCw size={16} className={clsx(cloudState.status === 'syncing' && "animate-spin")} />
+                      <span>{t('backupNow')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePullNow}
+                      disabled={!cloudState.enabled || cloudState.status === 'syncing'}
+                      className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#F2F2F7] py-3.5 text-sm font-semibold text-[#007AFF] transition active:scale-95 disabled:opacity-50"
+                    >
+                      <Download size={16} />
+                      <span>{t('pullFromCloud')}</span>
+                    </button>
+                  </div>
 
                   <div className="space-y-3 rounded-[24px] bg-[#F2F2F7] p-4">
                     <p className="font-bold text-black">{t('restoreCloudBackup')}</p>

@@ -4,11 +4,14 @@ import { USER_PROFILE_CHANGE_EVENT, USER_PROFILE_STORAGE_KEY } from '../profile'
 import { TASTE_PREFERENCES_STORAGE_KEY } from '../tastePreferences';
 
 export const CLOUD_SYNC_CHANGE_EVENT = 'cloud-sync-change';
+export const CLOUD_SYNC_DATA_RESTORED_EVENT = 'cloud-sync-data-restored';
 
 const SYNC_ID_KEY = 'meal_cloud_sync_id';
 const SYNC_ENABLED_KEY = 'meal_cloud_sync_enabled';
 const LAST_SYNCED_AT_KEY = 'meal_cloud_last_synced_at';
-const API_BASE = ((import.meta as any).env?.VITE_SYNC_API_BASE || '').replace(/\/$/, '');
+const DEFAULT_SYNC_API_BASE = 'https://daily-meals-sync.peterleo00001.workers.dev';
+const API_BASE = ((import.meta as any).env?.VITE_SYNC_API_BASE || DEFAULT_SYNC_API_BASE).replace(/\/$/, '');
+const VISIBILITY_PULL_THROTTLE_MS = 60 * 1000;
 
 const SYNCABLE_SETTINGS_KEYS = [
   USER_PROFILE_STORAGE_KEY,
@@ -34,9 +37,16 @@ type BackupPayload = {
 let syncStatus: CloudSyncStatus = 'idle';
 let syncError = '';
 let syncTimer: number | null = null;
+let lastVisibilityCheckAt = 0;
 
 function emitChange() {
   window.dispatchEvent(new Event(CLOUD_SYNC_CHANGE_EVENT));
+}
+
+function emitRestored() {
+  window.dispatchEvent(new Event(USER_PROFILE_CHANGE_EVENT));
+  window.dispatchEvent(new Event(NAV_ORDER_CHANGE_EVENT));
+  window.dispatchEvent(new Event(CLOUD_SYNC_DATA_RESTORED_EVENT));
 }
 
 function setStatus(status: CloudSyncStatus, error = '') {
@@ -130,13 +140,13 @@ async function replaceLocalBackup(payload: BackupPayload) {
       await db.preferences.clear();
     }
     if (Array.isArray(tables.customRecipes) && tables.customRecipes.length) {
-      await db.customRecipes.bulkAdd(tables.customRecipes);
+      await db.customRecipes.bulkPut(tables.customRecipes);
     }
     if (Array.isArray(tables.mealHistory) && tables.mealHistory.length) {
-      await db.mealHistory.bulkAdd(tables.mealHistory);
+      await db.mealHistory.bulkPut(tables.mealHistory);
     }
     if (hasPreferences && tables.preferences!.length) {
-      await db.preferences.bulkAdd(tables.preferences!);
+      await db.preferences.bulkPut(tables.preferences!);
     }
   });
 
@@ -147,9 +157,8 @@ async function replaceLocalBackup(payload: BackupPayload) {
         localStorage.setItem(key, val);
       }
     });
-    window.dispatchEvent(new Event(USER_PROFILE_CHANGE_EVENT));
-    window.dispatchEvent(new Event(NAV_ORDER_CHANGE_EVENT));
   }
+  emitRestored();
 }
 
 export function getCloudSyncState() {
@@ -201,25 +210,27 @@ export function scheduleCloudBackup() {
   }, 800);
 }
 
-export async function pullCloudBackup() {
+export async function pullCloudBackup(force = false): Promise<'pulled' | 'upToDate' | 'empty' | 'error'> {
   const syncId = getSyncId();
-  if (!isEnabled() || !syncId) return false;
+  if (!isEnabled() || !syncId) return 'empty';
   setStatus('syncing');
   try {
     const result = await requestCloud<{ data?: BackupPayload; updatedAt?: string }>(`/api/sync/pull/${encodeURIComponent(syncId)}`);
     if (!result.data || !result.updatedAt) {
       await backupNow();
-      return false;
+      return 'empty';
     }
-    if (!getLastSyncedAt() || result.updatedAt > getLastSyncedAt()) {
+    if (force || !getLastSyncedAt() || result.updatedAt > getLastSyncedAt()) {
       await replaceLocalBackup(result.data);
       setLastSyncedAt(result.updatedAt);
+      setStatus('success');
+      return 'pulled';
     }
     setStatus('success');
-    return true;
+    return 'upToDate';
   } catch (error) {
     setStatus('error', error instanceof Error ? error.message : 'Cloud sync failed');
-    return false;
+    return 'error';
   }
 }
 
@@ -241,15 +252,26 @@ export async function restoreFromCloudCode(code: string) {
   }
 }
 
+function handleVisibilityPull() {
+  if (document.visibilityState !== 'visible' || !isEnabled()) return;
+  const now = Date.now();
+  if (now - lastVisibilityCheckAt < VISIBILITY_PULL_THROTTLE_MS) return;
+  lastVisibilityCheckAt = now;
+  void pullCloudBackup();
+}
+
 export function initializeCloudSync() {
   window.addEventListener('meal-data-changed', scheduleCloudBackup);
+  document.addEventListener('visibilitychange', handleVisibilityPull);
   if (isEnabled()) {
+    lastVisibilityCheckAt = Date.now();
     void pullCloudBackup();
   }
 }
 
 export function cleanupCloudSync() {
   window.removeEventListener('meal-data-changed', scheduleCloudBackup);
+  document.removeEventListener('visibilitychange', handleVisibilityPull);
 }
 
 export function notifyMealDataChanged() {

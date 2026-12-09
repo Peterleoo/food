@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { CLOUD_SYNC_DATA_RESTORED_EVENT } from '../services/sync';
 
 type Language = 'zh' | 'en';
 
@@ -169,6 +170,9 @@ export const translations: Translations = {
   cloudBackupCode: { zh: '恢复码', en: 'Restore Code' },
   cloudBackupCodeDesc: { zh: '请妥善保存，拥有恢复码的人可以恢复你的餐食数据。', en: 'Keep it safe. Anyone with this code can restore your data.' },
   backupNow: { zh: '立即备份', en: 'Back Up Now' },
+  pullFromCloud: { zh: '从云端拉取', en: 'Pull Latest' },
+  cloudBackupPulled: { zh: '已拉取云端最新数据', en: 'Pulled latest cloud data' },
+  cloudBackupUpToDate: { zh: '当前已是最新数据', en: 'Already up to date' },
   restoreCloudBackup: { zh: '用恢复码恢复', en: 'Restore with Code' },
   restoreCodePlaceholder: { zh: '输入恢复码', en: 'Enter restore code' },
   restoreBackupConfirm: { zh: '恢复会覆盖当前本地自定义食谱、偏好和餐单记录，确定继续吗？', en: 'Restoring will replace local recipes, preferences, and meal records. Continue?' },
@@ -226,6 +230,17 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     localStorage.setItem('app_language', language);
   }, [language]);
+
+  useEffect(() => {
+    const syncLanguage = () => {
+      const saved = localStorage.getItem('app_language');
+      if (saved === 'zh' || saved === 'en') {
+        setLanguage(saved);
+      }
+    };
+    window.addEventListener(CLOUD_SYNC_DATA_RESTORED_EVENT, syncLanguage);
+    return () => window.removeEventListener(CLOUD_SYNC_DATA_RESTORED_EVENT, syncLanguage);
+  }, []);
 
   const t = (key: keyof typeof translations): string => {
     return translations[key]?.[language] || String(key);
