@@ -324,17 +324,15 @@ export default function Home() {
   }, [selectedMeals?.length]);
 
   return (
-    <div className="space-y-4 max-w-2xl mx-auto px-2">
-      <div className="flex items-center justify-between gap-2 px-2">
-        <div className="inline-flex shrink-0 items-center rounded-full bg-black/[0.06] p-1">
+    <div className="space-y-5 max-w-2xl mx-auto px-2 pb-6">
+      <div className="flex h-11 items-center justify-between gap-2 px-2">
+        <div className="flex items-baseline gap-4 min-w-0">
           <button
             type="button"
             onClick={() => setActiveView('meals')}
             className={clsx(
-              "flex h-8 items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-all",
-              activeView === 'meals'
-                ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
-                : "text-gray-500 hover:text-black"
+              "text-2xl sm:text-3xl font-bold tracking-tight transition-colors active:opacity-70",
+              activeView === 'meals' ? "text-black" : "text-gray-300 hover:text-gray-500"
             )}
           >
             {t('mealPlanTitle')}
@@ -343,17 +341,15 @@ export default function Home() {
             type="button"
             onClick={() => setActiveView('shopping')}
             className={clsx(
-              "flex h-8 items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-all",
-              activeView === 'shopping'
-                ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
-                : "text-gray-500 hover:text-black"
+              "flex items-baseline gap-1 text-2xl sm:text-3xl font-bold tracking-tight transition-colors active:opacity-70",
+              activeView === 'shopping' ? "text-black" : "text-gray-300 hover:text-gray-500"
             )}
           >
             <span>{t('shoppingShort')}</span>
             {shoppingList.length > 0 && (
               <span className={clsx(
-                "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums",
-                activeView === 'shopping' ? "bg-[#007AFF]/10 text-[#007AFF]" : "bg-black/[0.06] text-gray-500"
+                "text-xs font-bold tabular-nums",
+                activeView === 'shopping' ? "text-[#007AFF]" : "text-gray-300"
               )}>
                 {shoppingList.length}
               </span>
@@ -361,7 +357,7 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <div className="inline-flex items-center">
             <button
               type="button"
@@ -376,7 +372,7 @@ export default function Home() {
               onClick={() => setSelectedDate(today)}
               title={selectedDate}
               className={clsx(
-                "min-w-[44px] px-1 text-center text-xs font-semibold transition-colors active:opacity-70",
+                "min-w-[42px] px-1 text-center text-xs font-semibold transition-colors active:opacity-70",
                 selectedDate === today ? "text-gray-700" : "text-[#007AFF]"
               )}
             >
@@ -399,9 +395,9 @@ export default function Home() {
               disabled={isGenerating}
               title={selectedMeals?.length ? t('regenerate') : t('generatePlan')}
               aria-label={selectedMeals?.length ? t('regenerate') : t('generatePlan')}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
             >
-              <RefreshCw size={16} className={clsx(isGenerating && "animate-spin")} />
+              <RefreshCw size={18} className={clsx(isGenerating && "animate-spin")} />
             </button>
           ) : (
             <button
@@ -411,11 +407,11 @@ export default function Home() {
               title={isCopied ? t('copied') : t('copyList')}
               aria-label={isCopied ? t('copied') : t('copyList')}
               className={clsx(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-35 active:scale-95",
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-35 active:scale-95",
                 isCopied ? "bg-[#34C759]/10 text-[#34C759]" : "bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20"
               )}
             >
-              {isCopied ? <Check size={16} /> : <Copy size={16} />}
+              {isCopied ? <Check size={18} /> : <Copy size={18} />}
             </button>
           )}
         </div>
@@ -431,7 +427,7 @@ export default function Home() {
       {activeView === 'meals' ? (
         <>
           {(isMealsLoading || (isGenerating && !selectedMeals?.length)) && (
-            <div className="space-y-4 px-2 pb-6">
+            <div className="space-y-4 px-2">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse space-y-3">
                   <div className="h-5 w-14 rounded-md bg-gray-200/80" />
@@ -468,7 +464,7 @@ export default function Home() {
           )}
 
           {!isMealsLoading && !!sortedMeals?.length && (
-            <div className="space-y-4 px-2 pb-6 page-skeleton">
+            <div className="space-y-4 px-2 page-skeleton">
               {sortedMeals.map((meal) => {
                 const mealTypeKey = meal.mealType.toLowerCase() as keyof typeof mealOrder;
                 const translatedMealType = t(mealTypeKey) !== mealTypeKey ? t(mealTypeKey) : meal.mealType;
@@ -561,7 +557,7 @@ export default function Home() {
           )}
         </>
       ) : (
-        <div className="space-y-4 px-2 pb-6 page-skeleton">
+        <div className="space-y-4 px-2 page-skeleton">
           {isMealsLoading ? (
             <div className="space-y-4">
               {[1, 2].map(group => (

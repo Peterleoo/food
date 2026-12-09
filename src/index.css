@@ -56,17 +56,6 @@ select {
   }
 }
 
-.chart-card,
-.chart-card * {
-  outline: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.chart-card .recharts-wrapper,
-.chart-card .recharts-surface {
-  outline: none !important;
-}
-
 .pwa-modal-backdrop {
   position: fixed !important;
   inset: 0 !important;

@@ -118,6 +118,19 @@ function formatAmount(value: number, unit: Unit, language: 'zh' | 'en' = 'zh') {
   return `${amount}${unit}`;
 }
 
+export function classifyIngredient(rawIngredient: string): { name: string; category: ShoppingCategory } | null {
+  const cleanName = sanitizeIngredient(rawIngredient);
+  if (!cleanName) return null;
+  if (isPantryIngredient(cleanName)) return null;
+  if (isDescriptorOnly(cleanName)) return null;
+
+  const rule = getRule(cleanName);
+  return {
+    name: rule.name || cleanName,
+    category: rule.category
+  };
+}
+
 export function createShoppingList(meals: MealHistory[], profileValue: unknown, language: 'zh' | 'en' = 'zh'): ShoppingListItem[] {
   const profile = normalizeUserProfile(profileValue);
   const servingFactor = getServingFactor(profile);
@@ -125,13 +138,11 @@ export function createShoppingList(meals: MealHistory[], profileValue: unknown, 
 
   meals.forEach(meal => {
     meal.ingredients.forEach(rawIngredient => {
-      const cleanName = sanitizeIngredient(rawIngredient);
-      if (!cleanName) return;
-      if (isPantryIngredient(cleanName)) return;
-      if (isDescriptorOnly(cleanName)) return;
+      const classified = classifyIngredient(rawIngredient);
+      if (!classified) return;
 
-      const rule = getRule(cleanName);
-      const name = rule.name || cleanName;
+      const rule = getRule(classified.name);
+      const name = classified.name;
       const existing = itemMap.get(name);
       const amount = rule.base * servingFactor;
 
@@ -142,7 +153,7 @@ export function createShoppingList(meals: MealHistory[], profileValue: unknown, 
         itemMap.set(name, {
           unit: rule.unit,
           amount,
-          category: rule.category,
+          category: classified.category,
           dishes: new Set([meal.dishName])
         });
       }

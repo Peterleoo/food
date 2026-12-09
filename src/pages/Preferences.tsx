@@ -257,26 +257,26 @@ export default function Preferences() {
   }, [recipes, mealFilter, normalizedSearch]);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5 px-2">
-      <div className="px-2 flex items-center justify-between gap-4">
-        <h2 className="text-3xl font-bold tracking-tight text-black">{t('customTitle')}</h2>
+    <div className="max-w-2xl mx-auto space-y-5 px-2 pb-6">
+      <div className="px-2 flex h-11 items-center justify-between gap-4">
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-black">{t('customTitle')}</h2>
         <div className="flex shrink-0 items-center gap-2">
           <button
             onClick={() => setIsSearchOpen(prev => !prev)}
             className={clsx(
-              "bg-white p-3 rounded-full shadow-sm transition-colors active:scale-95",
+              "flex h-10 w-10 items-center justify-center bg-white rounded-full shadow-sm transition-colors active:scale-95",
               isSearchOpen ? "text-[#007AFF]" : "text-gray-500 hover:text-black"
             )}
             title={t('searchRecipe')}
           >
-            <Search size={20} />
+            <Search size={19} />
           </button>
           <button
             onClick={() => setIsOpen(true)}
-            className="bg-[#007AFF] text-white p-3 rounded-full shadow-sm hover:bg-[#0056b3] transition-colors active:scale-95"
+            className="flex h-10 w-10 items-center justify-center bg-[#007AFF] text-white rounded-full shadow-sm hover:bg-[#0056b3] transition-colors active:scale-95"
             title={t('addRecipe')}
           >
-            <Plus size={20} />
+            <Plus size={19} />
           </button>
         </div>
       </div>
@@ -320,7 +320,7 @@ export default function Preferences() {
         </div>
       )}
 
-      <div className="space-y-4 px-2 pb-6">
+      <div className="space-y-4 px-2">
         {isRecipesLoading ? (
           [1, 2, 3].map(item => (
             <div key={item} className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse space-y-3">

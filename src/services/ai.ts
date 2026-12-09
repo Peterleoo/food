@@ -712,10 +712,12 @@ Requirements:
   return response.text || '';
 }
 
-export async function generateReport(timeframe: 'daily' | 'weekly', history: any[], language: 'zh' | 'en') {
+export async function generateReport(timeframe: 'daily' | 'weekly' | 'monthly', history: any[], language: 'zh' | 'en') {
   if (!shouldUseAI()) {
     return generateLocalReport(history, language);
   }
+
+  const periodLabel = timeframe === 'monthly' ? '30 days' : timeframe === 'weekly' ? '7 days' : 'day';
 
   const langInstruction = language === 'zh' ? 'The report MUST be written in Chinese (Simplified).' : 'The report MUST be in English.';
   const profile = getBabyProfile();
@@ -732,7 +734,7 @@ export async function generateReport(timeframe: 'daily' | 'weekly', history: any
   }));
 
   const prompt = `
-Analyze the following meal history for ${profileDescription} over the past ${timeframe} and provide a summary report.
+Analyze the following meal history for ${profileDescription} over the past ${periodLabel} and provide a summary report.
 Status meaning: status "eaten" means the user liked the dish, status "rejected" means the user disliked the dish, status "partial" means neutral or partly liked. Treat these as preference feedback, not literal eating amount.
 Special dietary constraints:
 ${specialDietPrompt}

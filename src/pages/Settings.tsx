@@ -489,9 +489,9 @@ export default function Settings() {
   const modelSuggestions = provider === 'google' ? GOOGLE_MODEL_OPTIONS : QWEN_MODEL_OPTIONS;
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 px-2 pb-6">
-      <div className="px-2">
-        <h2 className="text-3xl font-bold tracking-tight text-black">{t('settingsTitle')}</h2>
+    <div className="max-w-2xl mx-auto space-y-5 px-2 pb-6">
+      <div className="flex h-11 items-center px-2">
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-black">{t('settingsTitle')}</h2>
       </div>
 
       <div className="space-y-6 px-2">
