@@ -86,22 +86,29 @@ function parseJsonObject<T = any>(value: string, label: string): T | null {
 }
 
 async function sharedChat(prompt: string, expectJson = false) {
+  const base = String(import.meta.env.VITE_AI_API_BASE || '').replace(/\/$/, '');
+  if (!base) throw new Error('AI 服务尚未配置，请联系管理员');
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  const timer = window.setTimeout(() => controller.abort(), 240000);
   try {
-    const response = await fetch('/.netlify/functions/ai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({ prompt, expectJson })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `AI request failed: ${response.status}`);
-    if (typeof data.text !== 'string' || !data.text) throw new Error('AI returned an empty response');
-    return data.text;
-  } finally {
-    window.clearTimeout(timer);
-  }
+    const response = await fetch(`${base}/api/ai`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ prompt, expectJson }) });
+    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || `AI request failed: ${response.status}`); }
+    if (!response.body) throw new Error('AI 未返回数据流');
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let buffer = '', text = '', completed = false;
+    const event = (block: string) => {
+      const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+      if (!data) return;
+      const message = JSON.parse(data);
+      if (message.type === 'delta' && typeof message.text === 'string') text += message.text;
+      if (message.type === 'error') throw new Error(message.error || 'AI 请求失败');
+      if (message.type === 'done') completed = true;
+    };
+    while (true) { const { value, done } = await reader.read(); buffer += decoder.decode(value, { stream: !done }); const blocks = buffer.split(/\r?\n\r?\n/); buffer = blocks.pop() || ''; for (const block of blocks) event(block); if (done) break; }
+    if (buffer.trim()) event(buffer);
+    if (!completed || !text.trim()) throw new Error('AI 响应中断或内容为空');
+    return text;
+  } finally { window.clearTimeout(timer); }
 }
 
 async function qwenChat(prompt: string, expectJson = false) {

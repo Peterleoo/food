@@ -11,6 +11,9 @@ type D1Database = {
 export interface Env {
   DB: D1Database;
   ALLOWED_ORIGIN?: string;
+  AI_API_KEY?: string;
+  AI_BASE_URL?: string;
+  AI_MODEL?: string;
 }
 
 const MAX_BACKUP_BYTES = 900 * 1024; // Keep safely below Cloudflare D1 1MB row limit
@@ -47,6 +50,10 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    if (request.method === 'POST' && url.pathname === '/api/ai') {
+      return handleAi(request, env);
+    }
 
     if (request.method === 'GET' && url.pathname === '/api/sync/health') {
       return json({ ok: true }, env, request);
@@ -101,3 +108,67 @@ export default {
     return json({ error: 'Not found' }, env, request, 404);
   }
 };
+
+async function handleAi(request: Request, env: Env): Promise<Response> {
+  const key = env.AI_API_KEY?.trim(), model = env.AI_MODEL?.trim(), configuredUrl = env.AI_BASE_URL?.trim();
+  if (!key || !model || !configuredUrl) return json({ error: '模型服务尚未配置' }, env, request, 503);
+  let base: string;
+  try {
+    const url = new URL(configuredUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
+    base = url.toString().replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses)$/i, '');
+  } catch { return json({ error: '模型服务地址无效' }, env, request, 503); }
+  let body: { prompt?: unknown; expectJson?: unknown };
+  try { body = await request.json(); } catch { return json({ error: '请求格式无效' }, env, request, 400); }
+  if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 30000 || typeof body.expectJson !== 'boolean') return json({ error: '请求内容无效' }, env, request, 400);
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key.replace(/^Bearer\s+/i, '')}`, 'User-Agent': 'codex_cli_rs', originator: 'codex_cli_rs' };
+  const instruction = body.expectJson ? 'You are a meal planning assistant. Return only valid JSON with no markdown.' : 'You are a meal planning assistant.';
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(240000)]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (data: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+      emit({ type: 'start' });
+      try {
+        const responses = () => fetch(`${base}/responses`, { method: 'POST', headers, signal, body: JSON.stringify({ model, instructions: instruction, input: body.prompt, reasoning: { effort: 'low' }, stream: true }) });
+        let useResponses = /\/responses\/?$/i.test(configuredUrl);
+        let upstream = useResponses ? await responses() : await fetch(`${base}/chat/completions`, { method: 'POST', headers, signal, body: JSON.stringify({ model, messages: [{ role: 'system', content: instruction }, { role: 'user', content: body.prompt }], ...(body.expectJson ? { response_format: { type: 'json_object' } } : {}) }) });
+        if (!upstream.ok) {
+          const error = await upstream.text();
+          if (!useResponses && upstream.status === 400 && error.includes('chat_completions_disabled')) { useResponses = true; upstream = await responses(); }
+          else throw new Error(`模型服务请求失败（HTTP ${upstream.status}）`);
+        }
+        if (!upstream.ok) throw new Error(`模型服务请求失败（HTTP ${upstream.status}）`);
+        if (!useResponses || !upstream.headers.get('content-type')?.includes('text/event-stream')) {
+          const data: any = await upstream.json();
+          if (data.error || data.status === 'failed' || data.status === 'incomplete') throw new Error('模型返回失败或不完整');
+          const text = useResponses ? (data.output_text || (data.output || []).flatMap((item: any) => item.content || []).map((item: any) => item.text || '').join('')) : data.choices?.[0]?.message?.content;
+          if (typeof text !== 'string' || !text) throw new Error('模型返回空内容');
+          emit({ type: 'delta', text }); emit({ type: 'done' });
+        } else {
+          if (!upstream.body) throw new Error('模型未返回数据流');
+          const reader = upstream.body.getReader(), decoder = new TextDecoder();
+          let buffer = '', completed = false, received = false;
+          const event = (block: string) => {
+            const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+            if (!data || data === '[DONE]') return;
+            const msg = JSON.parse(data);
+            if (msg.type === 'response.output_text.delta' && typeof msg.delta === 'string') { received = true; emit({ type: 'delta', text: msg.delta }); }
+            if (['error', 'response.failed', 'response.incomplete'].includes(msg.type)) throw new Error('模型生成失败或不完整');
+            if (msg.type === 'response.completed') {
+              completed = true;
+              if (!received) { const text = msg.response?.output_text || (msg.response?.output || []).flatMap((item: any) => item.content || []).map((item: any) => item.text || '').join(''); if (text) { received = true; emit({ type: 'delta', text }); } }
+            }
+          };
+          while (true) { const { value, done } = await reader.read(); buffer += decoder.decode(value, { stream: !done }); const blocks = buffer.split(/\r?\n\r?\n/); buffer = blocks.pop() || ''; for (const block of blocks) event(block); if (done) break; }
+          if (buffer.trim()) event(buffer);
+          if (!completed || !received) throw new Error('模型响应中断或内容为空');
+          emit({ type: 'done' });
+        }
+      } catch (error) { if (!request.signal.aborted) emit({ type: 'error', error: error instanceof Error ? error.message : '模型服务请求失败' }); }
+      finally { controller.close(); }
+    }
+  });
+  return new Response(stream, { headers: { ...corsHeaders(env, request), 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
