@@ -90,7 +90,7 @@ export default function Settings() {
   const [healthConditions, setHealthConditions] = useState<HealthConditionKey[]>([]);
   const [healthConditionNote, setHealthConditionNote] = useState('');
   const [enableAiGeneration, setEnableAiGeneration] = useState(false);
-  const [provider, setProvider] = useState<'google' | 'qwen'>('google');
+  const [provider, setProvider] = useState<'google' | 'qwen' | 'shared'>('shared');
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('gemini-3-flash-preview');
   const [navOrder, setNavOrder] = useState<NavItemKey[]>(() => loadNavOrder());
@@ -124,10 +124,10 @@ export default function Settings() {
       const aiData = localStorage.getItem('aiSettings');
       if (aiData) {
         const settings = JSON.parse(aiData);
-        const nextProvider = settings.provider === 'qwen' ? 'qwen' : 'google';
+        const nextProvider = 'shared';
         setEnableAiGeneration(Boolean(settings.enabled));
         setProvider(nextProvider);
-        if (settings.apiKey) setApiKey(settings.apiKey);
+        if (settings.apiKey) { delete settings.apiKey; localStorage.setItem('aiSettings', JSON.stringify(settings)); }
         setModel(String(settings.model || (nextProvider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')));
       }
       const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
@@ -199,7 +199,7 @@ export default function Settings() {
       localStorage.setItem('aiSettings', JSON.stringify({
         enabled: enableAiGeneration,
         provider,
-        apiKey: apiKey.trim(),
+        apiKey: '',
         model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
       }));
       finishSave();
@@ -218,7 +218,7 @@ export default function Settings() {
     try {
       const result = await testAiConnection({
         provider,
-        apiKey: apiKey.trim(),
+        apiKey: '',
         model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
       });
       setAiTestResult({
@@ -441,7 +441,7 @@ export default function Settings() {
         {
           key: 'ai',
           title: t('aiSettings'),
-          desc: `${enableAiGeneration ? t('enabled') : t('disabled')} · ${provider === 'google' ? t('google') : t('qwen')} · ${model}`,
+          desc: `${enableAiGeneration ? t('enabled') : t('disabled')} · ${language === 'zh' ? '统一模型服务' : 'Shared AI service'}`,
           icon: Sparkles,
           color: '#007AFF'
         },
@@ -762,77 +762,11 @@ export default function Settings() {
                       )} />
                     </button>
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProvider('google');
-                        setModel('gemini-3-flash-preview');
-                        setAiTestResult(null);
-                      }}
-                      className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'google' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}
-                    >
-                      {t('google')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProvider('qwen');
-                        setModel('deepseek-v4-flash');
-                        setAiTestResult(null);
-                      }}
-                      className={clsx("py-3 px-4 rounded-[20px] font-semibold transition-all active:scale-95", provider === 'qwen' ? "bg-[#007AFF]/10 text-[#007AFF] ring-2 ring-[#007AFF]" : "bg-[#F2F2F7] text-gray-500 hover:bg-gray-200")}
-                    >
-                      {t('qwen')}
-                    </button>
-                  </div>
-                  <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => {
-                      setApiKey(e.target.value);
-                      setAiTestResult(null);
-                    }}
-                    placeholder={provider === 'google' ? 'Gemini API Key' : 'DashScope API Key'}
-                    className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                  />
-                  <div className="space-y-2.5">
-                    <input
-                      value={model}
-                      onChange={(e) => {
-                        setModel(e.target.value);
-                        setAiTestResult(null);
-                      }}
-                      placeholder={t('customModelHint')}
-                      className="w-full bg-[#F2F2F7] border-0 rounded-[20px] px-5 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {modelSuggestions.map(option => (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => {
-                            setModel(option);
-                            setAiTestResult(null);
-                          }}
-                          className={clsx(
-                            "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
-                            model === option
-                              ? "bg-[#007AFF]/10 text-[#007AFF]"
-                              : "bg-[#F2F2F7] text-gray-500 hover:text-black"
-                          )}
-                        >
-                          {option}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   <div className="space-y-2">
                     <button
                       type="button"
                       onClick={handleTestAiConnection}
-                      disabled={isTestingAi || !apiKey.trim()}
+                      disabled={isTestingAi}
                       className="flex w-full items-center justify-center gap-2 rounded-[20px] bg-[#F2F2F7] py-3 text-sm font-semibold text-[#007AFF] hover:bg-gray-200 transition-colors active:scale-95 disabled:opacity-50"
                     >
                       <PlugZap size={16} className={clsx(isTestingAi && "animate-pulse")} />

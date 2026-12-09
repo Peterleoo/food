@@ -4,7 +4,7 @@ import { TASTE_PREFERENCES_STORAGE_KEY, normalizeTastePreferences } from '../tas
 
 export interface AiSettings {
   enabled: boolean;
-  provider: 'google' | 'qwen';
+  provider: 'google' | 'qwen' | 'shared';
   apiKey: string;
   model: string;
 }
@@ -41,7 +41,7 @@ export function getAiSettings(): AiSettings {
     const saved = localStorage.getItem('aiSettings');
     if (saved) {
       const parsed = JSON.parse(saved);
-      const provider = parsed.provider || 'google';
+      const provider = 'shared';
       return {
         enabled: Boolean(parsed.enabled),
         provider,
@@ -53,15 +53,15 @@ export function getAiSettings(): AiSettings {
 
   return {
     enabled: false,
-    provider: 'google',
-    apiKey: import.meta.env.VITE_GEMINI_API_KEY || '',
+    provider: 'shared',
+    apiKey: '',
     model: 'gemini-3-flash-preview'
   };
 }
 
 export function shouldUseAI() {
   const settings = getAiSettings();
-  return settings.enabled && Boolean(settings.apiKey);
+  return settings.enabled && (settings.provider === 'shared' || Boolean(settings.apiKey));
 }
 
 export function getTastePreferences() {

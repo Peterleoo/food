@@ -85,6 +85,25 @@ function parseJsonObject<T = any>(value: string, label: string): T | null {
   }
 }
 
+async function sharedChat(prompt: string, expectJson = false) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  try {
+    const response = await fetch('/.netlify/functions/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ prompt, expectJson })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `AI request failed: ${response.status}`);
+    if (typeof data.text !== 'string' || !data.text) throw new Error('AI returned an empty response');
+    return data.text;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function qwenChat(prompt: string, expectJson = false) {
   const settings = getAiSettings();
   const controller = new AbortController();
@@ -348,8 +367,8 @@ Requirements:
   `;
 
   try {
-    if (getAiSettings().provider === 'qwen') {
-      const content = await qwenChat(prompt, true);
+    if (getAiSettings().provider === 'shared' || getAiSettings().provider === 'qwen') {
+      const content = await (getAiSettings().provider === 'shared' ? sharedChat(prompt, true) : qwenChat(prompt, true));
       const data = parseJsonObject<{ meals?: GeneratedMealInput[] }>(content, 'Qwen daily meal plan');
       if (!data) return generateAiFallbackDailyPlan(date, refreshSeed);
       const meals = normalizeGeneratedMeals(data.meals || [], language);
@@ -459,8 +478,8 @@ Requirements:
   `;
 
   try {
-    if (getAiSettings().provider === 'qwen') {
-      const content = await qwenChat(prompt, true);
+    if (getAiSettings().provider === 'shared' || getAiSettings().provider === 'qwen') {
+      const content = await (getAiSettings().provider === 'shared' ? sharedChat(prompt, true) : qwenChat(prompt, true));
       const meal = parseJsonObject<GeneratedMealInput>(content, 'Qwen single meal');
       if (!meal) return generateLocalSingleMeal(mealType, date, excludedDishNames);
       return normalizeGeneratedMeal(meal, language, normalizeMealType(meal.mealType, mealType.toLowerCase() as MealType));
@@ -561,8 +580,8 @@ Requirements:
 - ${langInstruction}
   `;
 
-  if (getAiSettings().provider === 'qwen') {
-    const content = await qwenChat(prompt, true);
+  if (getAiSettings().provider === 'shared' || getAiSettings().provider === 'qwen') {
+    const content = await (getAiSettings().provider === 'shared' ? sharedChat(prompt, true) : qwenChat(prompt, true));
     const meal = parseJsonObject<GeneratedMealInput>(content, 'Qwen custom recipe draft');
     if (!meal) throw new Error('AI returned invalid JSON');
     return normalizeGeneratedRecipeDraft(meal, requestedMealType);
@@ -669,8 +688,8 @@ Requirements:
 - ${langInstruction}
   `;
 
-  if (getAiSettings().provider === 'qwen') {
-    return qwenChat(prompt);
+  if (getAiSettings().provider === 'shared' || getAiSettings().provider === 'qwen') {
+    return getAiSettings().provider === 'shared' ? sharedChat(prompt) : qwenChat(prompt);
   }
 
   const ai = await getAI();
@@ -729,8 +748,8 @@ Format as Markdown.
 - ${langInstruction}
   `;
 
-  if (getAiSettings().provider === 'qwen') {
-    return qwenChat(prompt);
+  if (getAiSettings().provider === 'shared' || getAiSettings().provider === 'qwen') {
+    return getAiSettings().provider === 'shared' ? sharedChat(prompt) : qwenChat(prompt);
   }
 
   const ai = await getAI();
@@ -755,11 +774,15 @@ export async function testAiConnection(override?: Partial<AiSettings>) {
     model: normalizeModel(override?.provider || current.provider, override?.model ?? current.model)
   };
 
-  if (!target.apiKey) {
+  if (target.provider !== 'shared' && !target.apiKey) {
     throw new Error('Missing API Key');
   }
 
   const startedAt = Date.now();
+  if (target.provider === 'shared') {
+    await sharedChat('Reply with OK.');
+    return { ok: true, model: 'shared', latencyMs: Date.now() - startedAt };
+  }
   if (target.provider === 'qwen') {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(new Error('AI request timed out')), 15000);
