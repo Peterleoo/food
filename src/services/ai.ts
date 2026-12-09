@@ -744,7 +744,7 @@ Provide:
 5. If special dietary constraints are present, include conservative food-focused adjustments without making medical claims.
 6. If cuisine and flavor preferences are present, suggest practical ways to keep variety while using common everyday ingredients.
 Use user/target-people wording. Do not assume the user is an infant unless the profile says infant.
-Format as Markdown.
+Format as Markdown. Keep the entire report concise: no more than 250 Chinese characters or 120 English words. Use at most 4 short bullet points, with one practical suggestion each.
 - ${langInstruction}
   `;
 
@@ -820,3 +820,4 @@ export async function testAiConnection(override?: Partial<AiSettings>) {
 
   return { ok: true, model: target.model, latencyMs: Date.now() - startedAt };
 }
+
