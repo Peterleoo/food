@@ -10,10 +10,16 @@ import Home from './pages/Home';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { getInitialNavPath, NAV_PATHS } from './navigation';
 import { cleanupCloudSync, initializeCloudSync } from './services/sync';
+import {
+  loadPreferencesPage,
+  loadReportsPage,
+  loadSettingsPage,
+  preloadSecondaryRoutes
+} from './routePreload';
 
-const Preferences = lazy(() => import('./pages/Preferences'));
-const Reports = lazy(() => import('./pages/Reports'));
-const Settings = lazy(() => import('./pages/Settings'));
+const Preferences = lazy(loadPreferencesPage);
+const Reports = lazy(loadReportsPage);
+const Settings = lazy(loadSettingsPage);
 
 function InitialRoute() {
   return <Navigate to={getInitialNavPath()} replace />;
@@ -76,7 +82,11 @@ function KeepAlivePages() {
 export default function App() {
   useEffect(() => {
     initializeCloudSync();
-    return cleanupCloudSync;
+    const cancelPreload = preloadSecondaryRoutes();
+    return () => {
+      cancelPreload();
+      cleanupCloudSync();
+    };
   }, []);
 
   useEffect(() => {

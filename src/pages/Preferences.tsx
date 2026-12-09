@@ -36,6 +36,7 @@ function splitList(value: string) {
 export default function Preferences() {
   const { language, t } = useLanguage();
   const recipes = useLiveQuery(() => db.customRecipes.orderBy('dishName').toArray());
+  const isRecipesLoading = recipes === undefined;
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -320,7 +321,15 @@ export default function Preferences() {
       )}
 
       <div className="space-y-4 px-2 pb-6">
-        {!recipes?.length ? (
+        {isRecipesLoading ? (
+          [1, 2, 3].map(item => (
+            <div key={item} className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse space-y-3">
+              <div className="h-5 w-16 rounded-md bg-gray-200/80" />
+              <div className="h-6 w-2/5 rounded-lg bg-gray-200/80" />
+              <div className="h-4 w-4/5 rounded bg-gray-100" />
+            </div>
+          ))
+        ) : !recipes.length ? (
           <div className="bg-white rounded-[28px] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
             <div className="w-16 h-16 bg-[#FF9500]/10 rounded-full flex items-center justify-center mx-auto mb-4">
               <ChefHat className="text-[#FF9500]" size={32} />

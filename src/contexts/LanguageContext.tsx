@@ -43,6 +43,7 @@ export const translations: Translations = {
 
   // Shopping list
   shoppingList: { zh: '买菜清单', en: 'Shopping' },
+  shoppingShort: { zh: '清单', en: 'Shop' },
   shoppingListDesc: { zh: '根据餐单和人数估算', en: 'Estimated from meals and servings' },
   noShoppingList: { zh: '当前日期暂无餐单，生成餐单后会自动汇总。', en: 'No meals for this date yet. Generate a plan to summarize ingredients.' },
   boughtProgress: { zh: '已购', en: 'Bought' },

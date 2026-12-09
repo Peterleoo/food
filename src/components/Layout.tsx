@@ -4,6 +4,7 @@ import { Home, Heart, BarChart2, Settings as SettingsIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { loadNavOrder, NAV_ORDER_CHANGE_EVENT, NAV_PATHS, TODAY_NAV_TOGGLE_EVENT, type NavItemKey } from '../navigation';
+import { preloadRoute } from '../routePreload';
 
 type LayoutProps = {
   children?: React.ReactNode;
@@ -66,6 +67,8 @@ export default function Layout({ children }: LayoutProps) {
             <NavLink
               key={key}
               to={item.to}
+              onPointerDown={() => preloadRoute(key)}
+              onMouseEnter={() => preloadRoute(key)}
               onClick={(event) => {
                 if (!isTodayActive) return;
                 event.preventDefault();

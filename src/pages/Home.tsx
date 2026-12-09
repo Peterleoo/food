@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
-import { zhCN, enUS } from 'date-fns/locale';
 import {
   Heart,
   HeartOff,
@@ -76,6 +75,7 @@ export default function Home() {
     [selectedDate]
   );
 
+  const isMealsLoading = selectedMeals === undefined;
   const isGenerating = mealPlanTask.status === 'running' && mealPlanTask.date === selectedDate;
 
   const handleGeneratePlan = () => {
@@ -179,12 +179,10 @@ export default function Home() {
     return '';
   }, [selectedDate, today, t]);
 
-  const dateLabel = useMemo(() => {
-    const parsed = parseISO(selectedDate);
-    return language === 'zh'
-      ? format(parsed, 'M/d EEE', { locale: zhCN })
-      : format(parsed, 'MMM d, EEE', { locale: enUS });
-  }, [selectedDate, language]);
+  const compactDateLabel = useMemo(() => {
+    if (relativeTag) return relativeTag;
+    return format(parseISO(selectedDate), 'M/d');
+  }, [relativeTag, selectedDate]);
 
   const profileSummary = useMemo(() => {
     if (profile.targetGroup === 'infant') {
@@ -327,41 +325,13 @@ export default function Home() {
 
   return (
     <div className="space-y-4 max-w-2xl mx-auto px-2">
-      <div className="space-y-3 px-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="truncate text-3xl font-bold tracking-tight text-black">
-            {activeView === 'meals' ? t('todaysPlan') : t('shoppingList')}
-          </h2>
-
-          {activeView === 'meals' ? (
-            <button
-              onClick={handleGeneratePlan}
-              disabled={isGenerating}
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-4 text-sm font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
-            >
-              <RefreshCw size={15} className={clsx(isGenerating && "animate-spin")} />
-              <span>{selectedMeals?.length ? t('regenerate') : t('generatePlan')}</span>
-            </button>
-          ) : shoppingList.length > 0 ? (
-            <button
-              type="button"
-              onClick={handleCopyShoppingList}
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-4 text-sm font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors active:scale-95"
-            >
-              {isCopied ? <Check size={15} /> : <Copy size={15} />}
-              <span>{isCopied ? t('copied') : t('copyList')}</span>
-            </button>
-          ) : (
-            <div className="h-9" />
-          )}
-        </div>
-
-        <div className="grid w-full grid-cols-2 rounded-2xl bg-black/[0.05] p-1">
+      <div className="flex items-center justify-between gap-2 px-2">
+        <div className="inline-flex shrink-0 items-center rounded-full bg-black/[0.06] p-1">
           <button
             type="button"
             onClick={() => setActiveView('meals')}
             className={clsx(
-              "flex h-9 items-center justify-center rounded-[12px] text-sm font-semibold transition-all",
+              "flex h-8 items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-all",
               activeView === 'meals'
                 ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
                 : "text-gray-500 hover:text-black"
@@ -373,16 +343,16 @@ export default function Home() {
             type="button"
             onClick={() => setActiveView('shopping')}
             className={clsx(
-              "flex h-9 items-center justify-center gap-1.5 rounded-[12px] text-sm font-semibold transition-all",
+              "flex h-8 items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-all",
               activeView === 'shopping'
                 ? "bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
                 : "text-gray-500 hover:text-black"
             )}
           >
-            <span>{t('shoppingList')}</span>
+            <span>{t('shoppingShort')}</span>
             {shoppingList.length > 0 && (
               <span className={clsx(
-                "rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums",
+                "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums",
                 activeView === 'shopping' ? "bg-[#007AFF]/10 text-[#007AFF]" : "bg-black/[0.06] text-gray-500"
               )}>
                 {shoppingList.length}
@@ -391,44 +361,63 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between px-1">
-          <button
-            type="button"
-            onClick={() => setSelectedDate(prev => shiftLocalDate(prev, -1))}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
-            aria-label="Previous day"
-          >
-            <ChevronLeft size={18} />
-          </button>
-
-          <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
+          <div className="inline-flex items-center">
+            <button
+              type="button"
+              onClick={() => setSelectedDate(prev => shiftLocalDate(prev, -1))}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
+              aria-label="Previous day"
+            >
+              <ChevronLeft size={17} />
+            </button>
             <button
               type="button"
               onClick={() => setSelectedDate(today)}
-              className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium active:opacity-70"
+              title={selectedDate}
+              className={clsx(
+                "min-w-[44px] px-1 text-center text-xs font-semibold transition-colors active:opacity-70",
+                selectedDate === today ? "text-gray-700" : "text-[#007AFF]"
+              )}
             >
-              {relativeTag && <span className="font-semibold text-[#007AFF]">{relativeTag}</span>}
-              <span className="text-gray-500">{dateLabel}</span>
+              {compactDateLabel}
             </button>
-            {selectedDate !== today && (
-              <button
-                type="button"
-                onClick={() => setSelectedDate(today)}
-                className="rounded-full bg-[#007AFF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#007AFF] active:scale-95"
-              >
-                {t('backToToday')}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSelectedDate(prev => shiftLocalDate(prev, 1))}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
+              aria-label="Next day"
+            >
+              <ChevronRight size={17} />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSelectedDate(prev => shiftLocalDate(prev, 1))}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
-            aria-label="Next day"
-          >
-            <ChevronRight size={18} />
-          </button>
+          {activeView === 'meals' ? (
+            <button
+              type="button"
+              onClick={handleGeneratePlan}
+              disabled={isGenerating}
+              title={selectedMeals?.length ? t('regenerate') : t('generatePlan')}
+              aria-label={selectedMeals?.length ? t('regenerate') : t('generatePlan')}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20 transition-colors disabled:opacity-50 active:scale-95"
+            >
+              <RefreshCw size={16} className={clsx(isGenerating && "animate-spin")} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleCopyShoppingList}
+              disabled={!shoppingList.length}
+              title={isCopied ? t('copied') : t('copyList')}
+              aria-label={isCopied ? t('copied') : t('copyList')}
+              className={clsx(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-35 active:scale-95",
+                isCopied ? "bg-[#34C759]/10 text-[#34C759]" : "bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20"
+              )}
+            >
+              {isCopied ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+          )}
         </div>
       </div>
 
@@ -441,7 +430,19 @@ export default function Home() {
 
       {activeView === 'meals' ? (
         <>
-          {!selectedMeals?.length && !isGenerating && (
+          {(isMealsLoading || (isGenerating && !selectedMeals?.length)) && (
+            <div className="space-y-4 px-2 pb-6">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse space-y-3">
+                  <div className="h-5 w-14 rounded-md bg-gray-200/80" />
+                  <div className="h-6 w-2/5 rounded-lg bg-gray-200/80" />
+                  <div className="h-4 w-4/5 rounded bg-gray-100" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!isMealsLoading && !selectedMeals.length && !isGenerating && (
             <div className="bg-white rounded-[28px] p-8 text-center shadow-[0_8px_30px_rgb(0,0,0,0.04)] mx-2">
               <div className="w-16 h-16 bg-[#FF9500]/10 rounded-full flex items-center justify-center mx-auto mb-4">
                 <ChefHat className="text-[#FF9500]" size={32} />
@@ -466,21 +467,7 @@ export default function Home() {
             </div>
           )}
 
-          {isGenerating && !selectedMeals?.length && (
-            <div className="space-y-4 px-2">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse flex space-x-4">
-                  <div className="w-12 h-12 bg-gray-200 rounded-full shrink-0"></div>
-                  <div className="flex-1 space-y-3 py-1">
-                    <div className="h-4 bg-gray-200 rounded w-1/4"></div>
-                    <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!!sortedMeals?.length && (
+          {!isMealsLoading && !!sortedMeals?.length && (
             <div className="space-y-4 px-2 pb-6 page-skeleton">
               {sortedMeals.map((meal) => {
                 const mealTypeKey = meal.mealType.toLowerCase() as keyof typeof mealOrder;
@@ -575,25 +562,37 @@ export default function Home() {
         </>
       ) : (
         <div className="space-y-4 px-2 pb-6 page-skeleton">
-          {shoppingList.length ? (
+          {isMealsLoading ? (
+            <div className="space-y-4">
+              {[1, 2].map(group => (
+                <div key={group} className="rounded-[26px] bg-white px-4 py-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] animate-pulse space-y-3">
+                  <div className="h-3.5 w-12 rounded bg-gray-200/80" />
+                  <div className="h-9 w-full rounded-xl bg-gray-100" />
+                  <div className="h-9 w-full rounded-xl bg-gray-100" />
+                </div>
+              ))}
+            </div>
+          ) : shoppingList.length ? (
             <>
-              <div className="flex items-center justify-between px-2 py-0.5">
+              <div className="flex h-8 items-center justify-between px-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
                   <span>{t('boughtProgress')}</span>
                   <span className="rounded-full bg-black/[0.06] px-2.5 py-0.5 font-bold text-black tabular-nums">
                     {boughtCount} / {shoppingList.length}
                   </span>
                 </div>
-                {boughtCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setBoughtShoppingItems(new Set())}
-                    className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-colors"
-                  >
-                    <RotateCcw size={12} />
-                    <span>{t('resetBought')}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setBoughtShoppingItems(new Set())}
+                  disabled={boughtCount === 0}
+                  className={clsx(
+                    "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-black/[0.05] hover:text-black active:scale-95 transition-opacity",
+                    boughtCount > 0 ? "opacity-100" : "opacity-0 pointer-events-none"
+                  )}
+                >
+                  <RotateCcw size={12} />
+                  <span>{t('resetBought')}</span>
+                </button>
               </div>
 
               {groupedShoppingList.map(group => (

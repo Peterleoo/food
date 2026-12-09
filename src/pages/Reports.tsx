@@ -25,6 +25,7 @@ export default function Reports() {
     const rows = await db.mealHistory.where('date').aboveOrEqual(startDate).toArray();
     return rows.sort((a, b) => b.date.localeCompare(a.date) || (b.id || 0) - (a.id || 0));
   }, [timeframe]);
+  const isHistoryLoading = history === undefined;
 
   const handleGenerateReport = async () => {
     if (!history || history.length === 0) {
@@ -101,12 +102,20 @@ export default function Reports() {
       <div className="grid grid-cols-2 gap-4 mx-2">
         <div className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] flex flex-col items-center justify-center text-center">
           <Heart className="text-[#34C759] mb-2" size={28} />
-          <p className="text-3xl font-bold text-black tracking-tight">{stats.eaten}</p>
+          {isHistoryLoading ? (
+            <div className="h-9 w-12 rounded-xl bg-gray-200/80 animate-pulse" />
+          ) : (
+            <p className="text-3xl font-bold text-black tracking-tight tabular-nums">{stats.eaten}</p>
+          )}
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mt-1">{t('mealsEaten')}</p>
         </div>
         <div className="bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] flex flex-col items-center justify-center text-center">
           <HeartOff className="text-[#FF3B30] mb-2" size={28} />
-          <p className="text-3xl font-bold text-black tracking-tight">{stats.rejected}</p>
+          {isHistoryLoading ? (
+            <div className="h-9 w-12 rounded-xl bg-gray-200/80 animate-pulse" />
+          ) : (
+            <p className="text-3xl font-bold text-black tracking-tight tabular-nums">{stats.rejected}</p>
+          )}
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mt-1">{t('mealsRejected')}</p>
         </div>
       </div>
@@ -114,7 +123,10 @@ export default function Reports() {
       <div className="chart-card bg-white rounded-[28px] p-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] h-64 flex flex-col mx-2">
         <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 shrink-0">{t('acceptanceRate')}</h3>
         <div className="flex-1 min-h-0">
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+          {isHistoryLoading ? (
+            <div className="h-full w-full rounded-2xl bg-gray-100 animate-pulse" />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <BarChart data={chartData} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E5EA" />
               <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#8E8E93', fontSize: 12 }} />
@@ -130,6 +142,7 @@ export default function Reports() {
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+          )}
         </div>
       </div>
 
@@ -183,7 +196,13 @@ export default function Reports() {
           </div>
           <h3 className="text-lg font-bold text-black tracking-tight">{t('recentMeals')}</h3>
         </div>
-        {!history?.length ? (
+        {isHistoryLoading ? (
+          <div className="p-5 space-y-3 animate-pulse">
+            {[1, 2, 3].map(item => (
+              <div key={item} className="h-10 rounded-xl bg-gray-100" />
+            ))}
+          </div>
+        ) : !history.length ? (
           <p className="px-5 py-8 text-center text-sm text-gray-400">{t('noRecentMeals')}</p>
         ) : (
           <div className="divide-y divide-black/[0.04] px-5">
