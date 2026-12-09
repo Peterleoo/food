@@ -10,7 +10,7 @@ export interface AiSettings {
 }
 
 export const mealTypes: MealType[] = ['breakfast', 'lunch', 'snack', 'dinner'];
-export const AI_TIMEOUT_MS = 45000;
+export const AI_TIMEOUT_MS = 59000;
 export const QWEN_JSON_MAX_TOKENS = 5000;
 export const QWEN_TEXT_MAX_TOKENS = 900;
 export const GEMINI_DAILY_MAX_TOKENS = 4500;

@@ -50,8 +50,8 @@ export default async function handler(request) {
   if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 30000 || typeof input.expectJson !== 'boolean') return json({ error: '请求内容无效' }, 400);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key.replace(/^Bearer\s+/i, '')}`, 'User-Agent': 'codex_cli_rs', originator: 'codex_cli_rs' };
   const instruction = input.expectJson ? 'You are a meal planning assistant. Return only valid JSON with no markdown.' : 'You are a meal planning assistant.';
-  const signal = AbortSignal.timeout(40000);
-  const sendResponses = () => fetch(`${base}/responses`, { method: 'POST', headers, signal, body: JSON.stringify({ model, instructions: instruction, input: input.prompt, stream: true }) });
+  const signal = AbortSignal.timeout(55000);
+  const sendResponses = () => fetch(`${base}/responses`, { method: 'POST', headers, signal, body: JSON.stringify({ model, instructions: instruction, input: input.prompt, reasoning: { effort: 'low' }, stream: true }) });
   try {
     const directResponses = /\/responses\/?$/i.test(configuredUrl);
     let upstream = directResponses ? await sendResponses() : await fetch(`${base}/chat/completions`, { method: 'POST', headers, signal, body: JSON.stringify({ model, messages: [{ role: 'system', content: instruction }, { role: 'user', content: input.prompt }], ...(input.expectJson ? { response_format: { type: 'json_object' } } : {}) }) });

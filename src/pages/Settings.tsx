@@ -128,7 +128,7 @@ export default function Settings() {
         setEnableAiGeneration(Boolean(settings.enabled));
         setProvider(nextProvider);
         if (settings.apiKey) { delete settings.apiKey; localStorage.setItem('aiSettings', JSON.stringify(settings)); }
-        setModel(String(settings.model || (nextProvider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')));
+        setModel(String(settings.model || 'gemini-3-flash-preview'));
       }
       const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
       if (tasteData) {
