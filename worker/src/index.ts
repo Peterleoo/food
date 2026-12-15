@@ -17,6 +17,10 @@ export interface Env {
 }
 
 const MAX_BACKUP_BYTES = 900 * 1024; // Keep safely below Cloudflare D1 1MB row limit
+const MODEL_CACHE_TTL_MS = 3 * 60 * 1000;
+const NON_CHAT_MODEL_PATTERN = /(embedding|embed|tts|whisper|audio|speech|transcribe|dall-e|image|imagen|midjourney|flux|video|suno|ocr|rerank|moderation|realtime|live)/i;
+
+let cachedModelsData: { cacheKey: string; models: string[]; recommended: string; fetchedAt: number } | null = null;
 
 function corsHeaders(env: Env, request: Request) {
   const origin = request.headers.get('Origin') || '';
@@ -50,6 +54,10 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    if (request.method === 'GET' && url.pathname === '/api/ai/models') {
+      return handleAiModels(request, env, url.searchParams.get('refresh') === '1');
+    }
 
     if (request.method === 'POST' && url.pathname === '/api/ai') {
       return handleAi(request, env);
@@ -109,18 +117,110 @@ export default {
   }
 };
 
-async function handleAi(request: Request, env: Env): Promise<Response> {
-  const key = env.AI_API_KEY?.trim(), model = env.AI_MODEL?.trim(), configuredUrl = env.AI_BASE_URL?.trim();
-  if (!key || !model || !configuredUrl) return json({ error: '模型服务尚未配置' }, env, request, 503);
-  let base: string;
+function resolveAiBaseUrl(configuredUrl?: string): string | null {
+  const raw = configuredUrl?.trim();
+  if (!raw) return null;
   try {
-    const url = new URL(configuredUrl);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
-    base = url.toString().replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses)$/i, '');
-  } catch { return json({ error: '模型服务地址无效' }, env, request, 503); }
-  let body: { prompt?: unknown; expectJson?: unknown };
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    return url.toString().replace(/\/+$/, '').replace(/\/(?:chat\/completions|responses|models)$/i, '');
+  } catch {
+    return null;
+  }
+}
+
+function isUsableChatModel(id: string) {
+  return Boolean(id) && !NON_CHAT_MODEL_PATTERN.test(id);
+}
+
+function scoreChatModel(id: string, preferredModel?: string) {
+  if (preferredModel && id === preferredModel) return 1000;
+  let score = 0;
+  if (/(flash|mini|turbo|lite)/i.test(id)) score += 30;
+  if (/(gpt|gemini|claude|deepseek|qwen)/i.test(id)) score += 20;
+  if (/(chat|plus)/i.test(id)) score += 10;
+  if (/(pro|max|preview|thinking|reasoner)/i.test(id)) score -= 5;
+  return score;
+}
+
+function rankChatModels(rawIds: string[], preferredModel?: string) {
+  const unique = Array.from(new Set(rawIds.map(item => String(item || '').trim()).filter(Boolean)));
+  const usable = unique.filter(isUsableChatModel);
+  const candidates = usable.length ? usable : unique;
+  return [...candidates].sort((a, b) => scoreChatModel(b, preferredModel) - scoreChatModel(a, preferredModel) || a.localeCompare(b));
+}
+
+function extractModelIds(payload: any): string[] {
+  const list = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : Array.isArray(payload)
+        ? payload
+        : [];
+  return list
+    .map((item: any) => typeof item === 'string' ? item : String(item?.id || item?.name || '').trim())
+    .filter(Boolean);
+}
+
+async function fetchUpstreamModels(base: string, key: string, preferredModel?: string, forceRefresh = false) {
+  const cleanKey = key.replace(/^Bearer\s+/i, '');
+  const cacheKey = `${base}|${preferredModel || ''}`;
+  if (!forceRefresh && cachedModelsData && cachedModelsData.cacheKey === cacheKey && Date.now() - cachedModelsData.fetchedAt < MODEL_CACHE_TTL_MS) {
+    return { models: cachedModelsData.models, recommended: cachedModelsData.recommended };
+  }
+
+  let models: string[] = [];
+  try {
+    const response = await fetch(`${base}/models`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (response.ok) {
+      const payload = await response.json().catch(() => null);
+      models = rankChatModels(extractModelIds(payload), preferredModel);
+    }
+  } catch {}
+
+  if (!models.length && preferredModel) {
+    models = [preferredModel];
+  }
+
+  const recommended = models[0] || preferredModel || '';
+  if (models.length) {
+    cachedModelsData = { cacheKey, models, recommended, fetchedAt: Date.now() };
+  }
+  return { models, recommended };
+}
+
+async function handleAiModels(request: Request, env: Env, forceRefresh = false): Promise<Response> {
+  const key = env.AI_API_KEY?.trim();
+  const configuredUrl = env.AI_BASE_URL?.trim();
+  const base = resolveAiBaseUrl(configuredUrl);
+  if (!key || !configuredUrl) return json({ error: '模型服务尚未配置' }, env, request, 503);
+  if (!base) return json({ error: '模型服务地址无效' }, env, request, 503);
+
+  const result = await fetchUpstreamModels(base, key, env.AI_MODEL?.trim(), forceRefresh);
+  return json(result, env, request);
+}
+
+async function handleAi(request: Request, env: Env): Promise<Response> {
+  const key = env.AI_API_KEY?.trim(), configuredModel = env.AI_MODEL?.trim(), configuredUrl = env.AI_BASE_URL?.trim();
+  if (!key || !configuredUrl) return json({ error: '模型服务尚未配置' }, env, request, 503);
+  const base = resolveAiBaseUrl(configuredUrl);
+  if (!base) return json({ error: '模型服务地址无效' }, env, request, 503);
+  let body: { prompt?: unknown; expectJson?: unknown; model?: unknown };
   try { body = await request.json(); } catch { return json({ error: '请求格式无效' }, env, request, 400); }
   if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 30000 || typeof body.expectJson !== 'boolean') return json({ error: '请求内容无效' }, env, request, 400);
+  const requestedModel = typeof body.model === 'string' && body.model.trim() && body.model.trim().length <= 120 && !/\s/.test(body.model.trim())
+    ? body.model.trim()
+    : '';
+  const model = requestedModel || (await fetchUpstreamModels(base, key, configuredModel)).recommended || configuredModel || '';
+  if (!model) return json({ error: '未找到可用模型' }, env, request, 503);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key.replace(/^Bearer\s+/i, '')}`, 'User-Agent': 'codex_cli_rs', originator: 'codex_cli_rs' };
   const instruction = body.expectJson ? 'You are a meal planning assistant. Return only valid JSON with no markdown.' : 'You are a meal planning assistant.';
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(240000)]);

@@ -10,6 +10,7 @@ import Home from './pages/Home';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { getInitialNavPath, NAV_PATHS } from './navigation';
 import { cleanupCloudSync, initializeCloudSync } from './services/sync';
+import { initializeAiModels } from './services/ai';
 import {
   loadPreferencesPage,
   loadReportsPage,
@@ -82,6 +83,7 @@ function KeepAlivePages() {
 export default function App() {
   useEffect(() => {
     initializeCloudSync();
+    void initializeAiModels();
     const cancelPreload = preloadSecondaryRoutes();
     return () => {
       cancelPreload();

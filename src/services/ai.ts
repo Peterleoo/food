@@ -11,6 +11,7 @@ import {
   QWEN_TEXT_MAX_TOKENS,
   getAiSettings,
   getBabyProfile,
+  getCachedAvailableModels,
   getDailyMealSlots,
   getMealStructurePrompt,
   getProfileDescription,
@@ -18,6 +19,8 @@ import {
   mealTypes,
   normalizeApiKey,
   normalizeModel,
+  saveCachedAvailableModels,
+  saveSelectedSharedModel,
   shouldUseAI,
   type AiSettings
 } from './aiConfig';
@@ -85,14 +88,86 @@ function parseJsonObject<T = any>(value: string, label: string): T | null {
   }
 }
 
-async function sharedChat(prompt: string, expectJson = false) {
-  const base = String(import.meta.env.VITE_AI_API_BASE || '').replace(/\/$/, '');
-  if (!base) throw new Error('AI 服务尚未配置，请联系管理员');
+function getSharedAiBase() {
+  return String(import.meta.env.VITE_AI_API_BASE || '').replace(/\/$/, '');
+}
+
+let inFlightModelsFetch: Promise<{ models: string[]; recommended: string }> | null = null;
+
+export async function fetchAvailableModels(forceRefresh = false): Promise<{ models: string[]; recommended: string }> {
+  const base = getSharedAiBase();
+  if (!base) return { models: [], recommended: '' };
+
+  if (!forceRefresh && inFlightModelsFetch) {
+    return inFlightModelsFetch;
+  }
+
+  const task = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(`${base}/api/ai/models${forceRefresh ? '?refresh=1' : ''}`, {
+        method: 'GET',
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Models request failed: ${response.status}`);
+      }
+      const data = await response.json() as { models?: unknown; recommended?: unknown };
+      const models = Array.isArray(data?.models)
+        ? data.models.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+        : [];
+      const recommended = typeof data?.recommended === 'string' && data.recommended.trim()
+        ? data.recommended.trim()
+        : (models[0] || '');
+
+      if (models.length) {
+        saveCachedAvailableModels(models);
+        const currentModel = getAiSettings().model;
+        if (!currentModel || !models.includes(currentModel)) {
+          if (recommended) saveSelectedSharedModel(recommended);
+        }
+      }
+      return { models, recommended };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  })();
+
+  if (!forceRefresh) {
+    inFlightModelsFetch = task;
+  }
+  try {
+    return await task;
+  } finally {
+    if (!forceRefresh) inFlightModelsFetch = null;
+  }
+}
+
+export async function initializeAiModels() {
+  if (!getSharedAiBase()) return;
+  try {
+    await fetchAvailableModels(true);
+  } catch (error) {
+    console.warn('Background AI model discovery failed:', error);
+  }
+}
+
+async function requestSharedOnce(base: string, prompt: string, expectJson: boolean, model?: string) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 240000);
   try {
-    const response = await fetch(`${base}/api/ai`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ prompt, expectJson }) });
-    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || `AI request failed: ${response.status}`); }
+    const response = await fetch(`${base}/api/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ prompt, expectJson, ...(model ? { model } : {}) })
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `AI request failed: ${response.status}`);
+    }
     if (!response.body) throw new Error('AI 未返回数据流');
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let buffer = '', text = '', completed = false;
@@ -104,11 +179,59 @@ async function sharedChat(prompt: string, expectJson = false) {
       if (message.type === 'error') throw new Error(message.error || 'AI 请求失败');
       if (message.type === 'done') completed = true;
     };
-    while (true) { const { value, done } = await reader.read(); buffer += decoder.decode(value, { stream: !done }); const blocks = buffer.split(/\r?\n\r?\n/); buffer = blocks.pop() || ''; for (const block of blocks) event(block); if (done) break; }
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || '';
+      for (const block of blocks) event(block);
+      if (done) break;
+    }
     if (buffer.trim()) event(buffer);
     if (!completed || !text.trim()) throw new Error('AI 响应中断或内容为空');
     return text;
-  } finally { window.clearTimeout(timer); }
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function sharedChat(prompt: string, expectJson = false, preferredModel?: string) {
+  const base = getSharedAiBase();
+  if (!base) throw new Error('AI 服务尚未配置，请联系管理员');
+
+  let activeModel = String(preferredModel ?? getAiSettings().model ?? '').trim();
+  if (!activeModel) {
+    try {
+      const discovered = await fetchAvailableModels();
+      activeModel = discovered.recommended || discovered.models[0] || '';
+    } catch {}
+  }
+
+  try {
+    return await requestSharedOnce(base, prompt, expectJson, activeModel || undefined);
+  } catch (firstError) {
+    const tried = new Set(activeModel ? [activeModel] : []);
+    let candidates: string[] = [];
+    try {
+      const refreshed = await fetchAvailableModels(true);
+      candidates = refreshed.models;
+    } catch {
+      candidates = getCachedAvailableModels();
+    }
+
+    const fallbacks = candidates.filter(candidate => candidate && !tried.has(candidate)).slice(0, 2);
+    let lastError = firstError;
+    for (const candidate of fallbacks) {
+      try {
+        const result = await requestSharedOnce(base, prompt, expectJson, candidate);
+        saveSelectedSharedModel(candidate);
+        return result;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
+  }
 }
 
 async function qwenChat(prompt: string, expectJson = false) {
@@ -789,8 +912,8 @@ export async function testAiConnection(override?: Partial<AiSettings>) {
 
   const startedAt = Date.now();
   if (target.provider === 'shared') {
-    await sharedChat('Reply with OK.');
-    return { ok: true, model: 'shared', latencyMs: Date.now() - startedAt };
+    await sharedChat('Reply with OK.', false, override?.model);
+    return { ok: true, model: getAiSettings().model || target.model || 'shared', latencyMs: Date.now() - startedAt };
   }
   if (target.provider === 'qwen') {
     const controller = new AbortController();

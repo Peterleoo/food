@@ -53,7 +53,12 @@ import {
   pullCloudBackup,
   restoreFromCloudCode
 } from '../services/sync';
-import { testAiConnection } from '../services/ai';
+import { fetchAvailableModels, testAiConnection } from '../services/ai';
+import {
+  AI_MODELS_CHANGE_EVENT,
+  getCachedAvailableModels,
+  saveSelectedSharedModel
+} from '../services/aiConfig';
 
 const GOOGLE_MODEL_OPTIONS = [
   'gemini-3-flash-preview',
@@ -94,7 +99,10 @@ export default function Settings() {
   const [enableAiGeneration, setEnableAiGeneration] = useState(false);
   const [provider, setProvider] = useState<'google' | 'qwen' | 'shared'>('shared');
   const [apiKey, setApiKey] = useState('');
-  const [model, setModel] = useState('gemini-3-flash-preview');
+  const [model, setModel] = useState('');
+  const [availableModels, setAvailableModels] = useState<string[]>(() => getCachedAvailableModels());
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState('');
   const [navOrder, setNavOrder] = useState<NavItemKey[]>(() => loadNavOrder());
   const [activeModal, setActiveModal] = useState<SettingsModalKey | null>(null);
   const [newItem, setNewItem] = useState('');
@@ -131,7 +139,7 @@ export default function Settings() {
           setEnableAiGeneration(Boolean(settings.enabled));
           setProvider(nextProvider);
           if (settings.apiKey) { delete settings.apiKey; localStorage.setItem('aiSettings', JSON.stringify(settings)); }
-          setModel(String(settings.model || 'gemini-3-flash-preview'));
+          setModel(String(settings.model || ''));
         }
         const tasteData = localStorage.getItem(TASTE_PREFERENCES_STORAGE_KEY);
         if (tasteData) {
@@ -153,6 +161,28 @@ export default function Settings() {
     window.addEventListener(CLOUD_SYNC_CHANGE_EVENT, syncCloudState);
     return () => window.removeEventListener(CLOUD_SYNC_CHANGE_EVENT, syncCloudState);
   }, []);
+
+  useEffect(() => {
+    const syncModels = () => {
+      setAvailableModels(getCachedAvailableModels());
+      try {
+        const aiData = localStorage.getItem('aiSettings');
+        if (aiData) {
+          const parsed = JSON.parse(aiData);
+          if (typeof parsed.model === 'string') setModel(parsed.model);
+        }
+      } catch {}
+    };
+    window.addEventListener(AI_MODELS_CHANGE_EVENT, syncModels);
+    return () => window.removeEventListener(AI_MODELS_CHANGE_EVENT, syncModels);
+  }, []);
+
+  useEffect(() => {
+    if (activeModal !== 'ai') return;
+    if (availableModels.length === 0) {
+      void handleRefreshModels(false);
+    }
+  }, [activeModal]);
 
   useEffect(() => {
     if (!activeModal) return;
@@ -208,8 +238,9 @@ export default function Settings() {
         enabled: enableAiGeneration,
         provider,
         apiKey: '',
-        model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
+        model: model.trim()
       }));
+      window.dispatchEvent(new Event(AI_MODELS_CHANGE_EVENT));
       finishSave();
       return;
     }
@@ -220,6 +251,22 @@ export default function Settings() {
     }
   };
 
+  const handleRefreshModels = async (force = true) => {
+    setIsLoadingModels(true);
+    setModelsError('');
+    try {
+      const result = await fetchAvailableModels(force);
+      setAvailableModels(result.models);
+      if (result.recommended && (!model || !result.models.includes(model))) {
+        setModel(result.recommended);
+      }
+    } catch (error) {
+      setModelsError(error instanceof Error ? error.message : t('noAvailableModels'));
+    } finally {
+      setIsLoadingModels(false);
+    }
+  };
+
   const handleTestAiConnection = async () => {
     setIsTestingAi(true);
     setAiTestResult(null);
@@ -227,11 +274,11 @@ export default function Settings() {
       const result = await testAiConnection({
         provider,
         apiKey: '',
-        model: model.trim() || (provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview')
+        model: model.trim()
       });
       setAiTestResult({
         ok: true,
-        text: `${t('connectionSuccess')} (${result.latencyMs}ms)`
+        text: `${t('connectionSuccess')} · ${result.model} (${result.latencyMs}ms)`
       });
     } catch (error) {
       setAiTestResult({
@@ -463,7 +510,7 @@ export default function Settings() {
         {
           key: 'ai',
           title: t('aiSettings'),
-          desc: `${enableAiGeneration ? t('enabled') : t('disabled')} · ${language === 'zh' ? '统一模型服务' : 'Shared AI service'}`,
+          desc: `${enableAiGeneration ? t('enabled') : t('disabled')} · ${model || t('autoSelectModel')}`,
           icon: Sparkles,
           color: '#007AFF'
         },
@@ -784,6 +831,52 @@ export default function Settings() {
                       )} />
                     </button>
                   </label>
+                  <div className="rounded-[22px] bg-[#F2F2F7] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{t('currentModel')}</p>
+                        <p className="mt-0.5 truncate text-sm font-semibold text-black">
+                          {model || t('autoSelectModel')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshModels(true)}
+                        disabled={isLoadingModels}
+                        className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#007AFF] shadow-xs active:scale-95 disabled:opacity-50"
+                      >
+                        <RefreshCw size={13} className={clsx(isLoadingModels && "animate-spin")} />
+                        <span>{isLoadingModels ? t('loadingModels') : t('refreshModels')}</span>
+                      </button>
+                    </div>
+
+                    {availableModels.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {availableModels.map(item => (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => {
+                              setModel(item);
+                              saveSelectedSharedModel(item);
+                              setAiTestResult(null);
+                            }}
+                            className={clsx(
+                              "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+                              model === item
+                                ? "bg-[#007AFF] text-white shadow-xs"
+                                : "bg-white text-gray-600 hover:text-black"
+                            )}
+                          >
+                            {item}
+                          </button>
+                        ))}
+                      </div>
+                    ) : !isLoadingModels && (
+                      <p className="text-xs text-gray-400">{modelsError || t('noAvailableModels')}</p>
+                    )}
+                  </div>
+
                   <div className="space-y-2">
                     <button
                       type="button"

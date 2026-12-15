@@ -9,6 +9,9 @@ export interface AiSettings {
   model: string;
 }
 
+export const AI_MODELS_CHANGE_EVENT = 'ai-models-change';
+export const AI_AVAILABLE_MODELS_STORAGE_KEY = 'aiAvailableModels';
+
 export const mealTypes: MealType[] = ['breakfast', 'lunch', 'snack', 'dinner'];
 export const AI_TIMEOUT_MS = 59000;
 export const QWEN_JSON_MAX_TOKENS = 5000;
@@ -18,6 +21,7 @@ export const GEMINI_SINGLE_MAX_TOKENS = 900;
 export const GEMINI_TEXT_MAX_TOKENS = 900;
 
 export function getDefaultModel(provider: AiSettings['provider']) {
+  if (provider === 'shared') return '';
   return provider === 'qwen' ? 'deepseek-v4-flash' : 'gemini-3-flash-preview';
 }
 
@@ -28,6 +32,7 @@ export function normalizeApiKey(value: string) {
 export function normalizeModel(provider: AiSettings['provider'], model: string) {
   const cleanModel = String(model || '').trim();
   if (!cleanModel) return getDefaultModel(provider);
+  if (provider === 'shared') return cleanModel;
   if (provider === 'qwen') {
     return cleanModel.startsWith('gemini-') ? getDefaultModel(provider) : cleanModel;
   }
@@ -55,8 +60,39 @@ export function getAiSettings(): AiSettings {
     enabled: false,
     provider: 'shared',
     apiKey: '',
-    model: 'gemini-3-flash-preview'
+    model: ''
   };
+}
+
+export function getCachedAvailableModels(): string[] {
+  try {
+    const raw = localStorage.getItem(AI_AVAILABLE_MODELS_STORAGE_KEY);
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedAvailableModels(models: string[]) {
+  try {
+    localStorage.setItem(AI_AVAILABLE_MODELS_STORAGE_KEY, JSON.stringify(models));
+    window.dispatchEvent(new Event(AI_MODELS_CHANGE_EVENT));
+  } catch {}
+}
+
+export function saveSelectedSharedModel(model: string) {
+  try {
+    const raw = localStorage.getItem('aiSettings');
+    const parsed = raw ? JSON.parse(raw) : {};
+    localStorage.setItem('aiSettings', JSON.stringify({
+      ...parsed,
+      provider: 'shared',
+      apiKey: '',
+      model: model.trim()
+    }));
+    window.dispatchEvent(new Event(AI_MODELS_CHANGE_EVENT));
+  } catch {}
 }
 
 export function shouldUseAI() {
